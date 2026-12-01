@@ -31,6 +31,10 @@ export type ButtonProps = {
   title?: string;
   id?: string;
   style?: React.CSSProperties;
+  /** Accessible name, for icon-only buttons whose `title` differs or is missing */
+  "aria-label"?: string;
+  /** Toggle buttons (for example show / hide) */
+  "aria-pressed"?: boolean;
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -47,6 +51,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       title,
       id,
       style,
+      "aria-label": ariaLabel,
+      "aria-pressed": ariaPressed,
     },
     ref
   ) => (
@@ -55,6 +61,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       type={type}
       id={id}
       title={title}
+      aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
       disabled={disabled}
       style={style}
       onClick={onClick}

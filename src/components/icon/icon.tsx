@@ -69,6 +69,8 @@ import Save from "./svg/save.svg";
 import Search from "./svg/search.svg";
 import Share from "./svg/share.svg";
 import Shown from "./svg/shown.svg";
+import SidePanel from "./svg/side-panel.svg";
+import OverbookingPotential from "./svg/overbooking-potential.svg";
 import SkillsFramework from "./svg/skills-framework.svg";
 import SmartAllocation from "./svg/smart-allocation.svg";
 import Sort from "./svg/sort.svg";
@@ -220,7 +222,7 @@ export type IconName =
   | "merge" | "missing" | "money" | "move"
   | "note" | "notifications" | "open" | "pin" | "profile"
   | "question" | "reassign" | "refresh" | "remove" | "reports" | "role"
-  | "save" | "search" | "share" | "shown" | "skills-framework"
+  | "save" | "search" | "share" | "shown" | "side-panel" | "skills-framework"
   | "smart-allocation" | "sort" | "split" | "subtract"
   | "table" | "tag" | "tag-engagements" | "tag-roles" | "undo" | "unseen" | "up" | "user-filled"
   | "verified" | "verified-credly" | "verified-others"
@@ -242,7 +244,7 @@ export type IconName =
   | "hourglass-empty" | "house-laptop" | "house-user"
   | "import" | "industry" | "instagram" | "key" | "keyboard" | "linkedin"
   | "manage-roles" | "mobile" | "mouse-cursor" | "non-demand"
-  | "overbooking" | "overbooking-acknowledged" | "owner"
+  | "overbooking" | "overbooking-acknowledged" | "overbooking-potential" | "owner"
   | "palm-tree" | "paper-clip" | "paper-plane" | "propilot" | "path" | "pen"
   | "person-minus" | "pf-logo" | "phone" | "plane" | "play" | "postpone"
   | "preferences" | "profile-field" | "profiles"
@@ -331,6 +333,7 @@ const iconMap: Record<IconName, SvgComponent> = {
   "search": Search,
   "share": Share,
   "shown": Shown,
+  "side-panel": SidePanel,
   "skills-framework": SkillsFramework,
   "smart-allocation": SmartAllocation,
   "sort": Sort,
@@ -423,6 +426,7 @@ const iconMap: Record<IconName, SvgComponent> = {
   "non-demand": NonDemand,
   "overbooking": Overbooking,
   "overbooking-acknowledged": OverbookingAck,
+  "overbooking-potential": OverbookingPotential,
   "owner": Owner,
   "palm-tree": PalmTree,
   "paper-clip": PaperClip,

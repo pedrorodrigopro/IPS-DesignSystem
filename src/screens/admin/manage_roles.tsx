@@ -172,8 +172,8 @@ function EngagementSelectCell({ value: val, onChange, options, tags }: { value: 
 function OpenButton({ label, onClick, right = 0 }: { label: string; onClick?: () => void; right?: number }) {
   return (
     <div className="mr-open-wrap" style={{ position: "absolute", top: 0, right, height: 32, display: "flex", alignItems: "center", paddingLeft: 28, paddingRight: 4 }}>
-      <Button kind="iconTertiary" size="small" title={label} onClick={onClick}>
-        <Icon name="open" size={16} />
+      <Button kind="iconTertiary" size="small" title={label} aria-label={label} onClick={onClick}>
+        <Icon name="side-panel" size={16} />
       </Button>
     </div>
   );
@@ -259,7 +259,7 @@ type WMActions = {
   /** Week labels in which the person is over capacity on this role (empty = none) */
   overWeeks: (role: RoleRow, person: WMPerson) => string[];
   openProfile: (name: string) => void;
-  openOverbooking: (roleId: string, name: string) => void;
+  openOverbooking: (roleId: string, name: string, potential: boolean) => void;
   openMisalignment: (roleId: string, name: string) => void;
   removeSuggested: (role: RoleRow, candidateId: string) => void;
 };
@@ -327,56 +327,54 @@ function personRoleHours(role: RoleRow, rp: RolePeople, person: WMPerson, week: 
   return scheduleHours(role.id, item, week);
 }
 
-const pillIconBtn: React.CSSProperties = { width: 20, height: 20, padding: 0, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-blue-0)", flexShrink: 0 };
-
-/** A workforce member as a pill (the removable Pill look: neutral-1 fill, 1px neutral-0 border): [×] avatar name [misalignment] [overbooking] [eye = schedule] [open = profile] */
+/** A workforce member as a pill (the removable Pill look: neutral-1 fill, 1px neutral-0 border): [×] avatar name [misalignment] [overbooking] [eye = schedule] [side panel = profile].
+ *  Every icon is the IPS icon-tertiary Button (small), so it has the same hover state as the other buttons. */
 function WMPill({ name, rank, onRemove, removeLabel, shown, onToggle, onOpen, onMisalign, over, staticOverWeeks }: {
   name: string; rank?: string;
   onRemove?: () => void; removeLabel?: string;
   shown: boolean; onToggle: () => void; onOpen: () => void;
   /** Booking Engine's calendar-misaligned icon: opens the Misalignments panel */
   onMisalign?: () => void;
-  /** Potential overbooking in these weeks: the warning icon (tooltip lists the weeks), a button opening the Potential overbookings panel when it has a handler */
-  over?: { weeks: string[]; onClick?: () => void };
+  /** The person is over capacity in these weeks. `potential` (a suggested person) shows the overbooking-potential icon, otherwise (a booked person) the warning icon; clicking it opens the Overbookings side panel, which says which of the two it is */
+  over?: { weeks: string[]; potential?: boolean; onClick?: () => void };
   /** Overbooking told by the data but not calculable (no schedule): the warning icon only */
   staticOverWeeks?: string[];
 }) {
-  const weeks = over?.weeks.length ? over : staticOverWeeks?.length ? { weeks: staticOverWeeks, onClick: undefined } : null;
+  const flag = over?.weeks.length ? over : staticOverWeeks?.length ? { weeks: staticOverWeeks, potential: false, onClick: undefined } : null;
+  const kind = flag?.potential ? "Potential overbooking" : "Overbooking";
   return (
-    <span title={rank} style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", boxSizing: "border-box", height: BOOKED_PILL_H, padding: onRemove ? "0 6px" : "0 6px 0 4px", verticalAlign: "middle", borderRadius: "var(--radius-2xl, 32px)", background: "var(--palette-neutral-1)", border: "1px solid var(--palette-neutral-0)" }}>
+    <span title={rank} style={{ display: "inline-flex", alignItems: "center", gap: 4, maxWidth: "100%", boxSizing: "border-box", height: BOOKED_PILL_H, padding: "0 4px", verticalAlign: "middle", borderRadius: "var(--radius-2xl, 32px)", background: "var(--palette-neutral-1)", border: "1px solid var(--palette-neutral-0)" }}>
       {onRemove && (
-        <button type="button" title={`Remove ${name}`} aria-label={removeLabel ?? `Remove ${name}`} onClick={onRemove} style={pillIconBtn}>
-          <Icon name="cross" size={16} />
-        </button>
+        <Button kind="iconTertiary" size="small" title={`Remove ${name}`} aria-label={removeLabel ?? `Remove ${name}`} onClick={onRemove}><Icon name="cross" size={16} /></Button>
       )}
       <Avatar initials={initialsOf(name)} size="small" />
-      <span style={{ ...body, fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+      <span style={{ ...body, fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "0 2px" }}>{name}</span>
       {onMisalign && (
-        <button type="button" title="Show misalignments" aria-label={`Show misalignments of ${name}`} onClick={onMisalign} style={pillIconBtn}>
-          <Icon name="calendar-misaligned" size={14} style={{ color: "var(--palette-orange-3)" }} />
-        </button>
+        <Button kind="iconTertiary" size="small" title="Show misalignments" aria-label={`Show misalignments of ${name}`} onClick={onMisalign}>
+          <Icon name="calendar-misaligned" size={16} style={{ color: "var(--palette-orange-3)" }} />
+        </Button>
       )}
-      {weeks && (
+      {flag && (
         // portal: the table pane scrolls (overflow), which would cut a normal tooltip off at the cell edge
         <Tooltip portal placement="up-right" maxWidth={320} content={
           <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <strong>Potential overbooking</strong>
+            <strong>{kind}</strong>
             <span>Weeks affected:</span>
-            {weeks.weeks.map(w => <span key={w}>{w}</span>)}
+            {flag.weeks.map(w => <span key={w}>{w}</span>)}
           </span>
         }>
-          {weeks.onClick
-            ? <button type="button" aria-label={`Show potential overbookings of ${name}`} onClick={weeks.onClick} style={pillIconBtn}><Icon name="warning" size={16} style={{ color: "var(--palette-orange-1)" }} /></button>
-            : <span aria-label="Potential overbooking" style={{ display: "inline-flex", cursor: "default", flexShrink: 0 }}><Icon name="warning" size={16} style={{ color: "var(--palette-orange-1)" }} /></span>}
+          {flag.onClick
+            ? <Button kind="iconTertiary" size="small" aria-label={`Show ${kind.toLowerCase()}s of ${name}`} onClick={flag.onClick}><Icon name={flag.potential ? "overbooking-potential" : "warning"} size={16} style={{ color: "var(--palette-orange-1)" }} /></Button>
+            : <span aria-label={kind} style={{ display: "inline-flex", cursor: "default", flexShrink: 0, padding: 5 }}><Icon name={flag.potential ? "overbooking-potential" : "warning"} size={16} style={{ color: "var(--palette-orange-1)" }} /></span>}
         </Tooltip>
       )}
       {/* Schedule: the "hidden" eye turns into "shown" while this person's bookings are listed under the role (each person has their own eye) */}
-      <button type="button" aria-pressed={shown} title={shown ? "Hide schedule" : "Show schedule"} aria-label={shown ? `Hide schedule of ${name}` : `Show schedule of ${name}`} onClick={onToggle} style={pillIconBtn}>
+      <Button kind="iconTertiary" size="small" aria-pressed={shown} title={shown ? "Hide schedule" : "Show schedule"} aria-label={shown ? `Hide schedule of ${name}` : `Show schedule of ${name}`} onClick={onToggle}>
         <Icon name={shown ? "shown" : "hidden"} size={16} />
-      </button>
-      <button type="button" title="Open profile" aria-label={`Open profile of ${name}`} onClick={onOpen} style={pillIconBtn}>
-        <Icon name="open" size={16} />
-      </button>
+      </Button>
+      <Button kind="iconTertiary" size="small" title="Open profile" aria-label={`Open profile of ${name}`} onClick={onOpen}>
+        <Icon name="side-panel" size={16} />
+      </Button>
     </span>
   );
 }
@@ -403,7 +401,7 @@ function SuggestedWMCell({ role }: { role: RoleRow }) {
                 removeLabel={`Remove suggested workforce member ${person.name}`}
                 shown={schedule.open.has(scheduleKey(role.id, person.name))} onToggle={() => schedule.toggle(role.id, person.name)}
                 onOpen={() => wm.openProfile(person.name)}
-                over={weeks.length ? { weeks, onClick: () => wm.openOverbooking(role.id, person.name) } : undefined} />
+                over={weeks.length ? { weeks, potential: true, onClick: () => wm.openOverbooking(role.id, person.name, true) } : undefined} />
             );
           })}
         </div>
@@ -415,7 +413,7 @@ function SuggestedWMCell({ role }: { role: RoleRow }) {
 
 // ── Booked workforce member cell — the same pills (the × unbooks), plus the misalignment icon ──────────────────────────
 
-const BOOKED_W = 300;   // pill with × avatar name, misalignment, overbooking, eye and open icons
+const BOOKED_W = 340;   // pill with × avatar name, misalignment, overbooking, eye and open icons
 
 function BookedWMCell({ role }: { role: RoleRow }) {
   const unbook = useContext(BookedUnbookContext);
@@ -434,7 +432,7 @@ function BookedWMCell({ role }: { role: RoleRow }) {
               shown={schedule.open.has(scheduleKey(role.id, person.name))} onToggle={() => schedule.toggle(role.id, person.name)}
               onOpen={() => wm.openProfile(person.name)}
               onMisalign={person.booked?.misalignment ? () => wm.openMisalignment(role.id, person.name) : undefined}
-              over={weeks.length ? { weeks, onClick: () => wm.openOverbooking(role.id, person.name) } : undefined}
+              over={weeks.length ? { weeks, potential: false, onClick: () => wm.openOverbooking(role.id, person.name, false) } : undefined}
               staticOverWeeks={person.booked?.overbooking?.weeks} />
           );
         })}
@@ -1472,7 +1470,7 @@ export function ManageRolesScreen({
     return own;
   };
   // One side panel at a time: opening one closes the others
-  const [overKey, setOverKey] = useState<{ roleId: string; week?: number; name?: string } | null>(null);     // Potential overbookings: of one week (the bar), or of every week of one person (the pill icon)
+  const [overKey, setOverKey] = useState<{ roleId: string; week?: number; name?: string; potential?: boolean } | null>(null);     // Potential overbookings: of one week (the bar), or of every week of one person (the pill icon)
   const [misKey, setMisKey] = useState<{ roleId: string; name: string } | null>(null);
   const [profileName, setProfileName] = useState<string | null>(null);
   const [rolePanel, setRolePanel] = useState<string | null>(null);          // role id of the role side panel
@@ -1531,7 +1529,7 @@ export function ManageRolesScreen({
   const wmActions: WMActions = {
     peopleOf, overWeeks: overWeeksOf, removeSuggested,
     openProfile: name => { closePanels(); setProfileName(name); onOpenProfile?.(name); },
-    openOverbooking: (roleId, name) => { closePanels(); setOverKey({ roleId, name }); },
+    openOverbooking: (roleId, name, potential) => { closePanels(); setOverKey({ roleId, name, potential }); },
     openMisalignment: (roleId, name) => { closePanels(); setMisKey({ roleId, name }); },
   };
   // Potential overbookings panel: opened by the bar on top of a flagged availability cell (every person over capacity that week) or by the warning icon of a pill (every week that person is over capacity)
@@ -1565,7 +1563,8 @@ export function ManageRolesScreen({
     if (!ranges.length) return undefined;     // an edit made it go away: nothing left to show
     return {
       personName: overKey.name ?? (names.size > 1 ? `${names.size} workforce members` : [...names][0] ?? suggestedFor(r)[0]?.name ?? "No workforce member suggested"),
-      potential: true,
+      // The same panel for both: from a booked person's warning icon it says Overbookings, from a suggested person's icon or the calendar bar it says Potential overbookings
+      potential: overKey.potential ?? true,
       ranges,
     };
   })();
