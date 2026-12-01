@@ -1037,7 +1037,7 @@ function RolesTable({ roles, showExtraColumns = false, rowActions = "dtt", selec
               const status = person.booked ? "booked" : "requested";
               // Each person's group has a merged-looking block with their avatar and wrapping name, floating right next to the role names (the other rows of the group leave the room empty, so the names line up)
               const label = (children: React.ReactNode) => (
-                <tr key={entry.key} style={{ height: SCHEDULE_ROW_H }}>
+                <tr key={entry.key} data-schedule-group={entry.groupSize ? scheduleKey(role.id, person.name) : undefined} style={{ height: SCHEDULE_ROW_H }}>
                   <td colSpan={headers.length - (mergedEngagement ? 1 : 0)} style={{ ...tdStyle, height: SCHEDULE_ROW_H, boxSizing: "border-box", background: "var(--palette-neutral-2)", verticalAlign: "middle", padding: "4px 12px", borderRight: "none",
                     // the empty room left of the name block has no row lines, only the divider between two people (the lines next to the role names are drawn by the label block)
                     ...(!lastOfPerson ? { borderBottom: "none" } : null) }}>
@@ -1567,7 +1567,7 @@ export function ManageRolesScreen({
     const r = groups.flatMap(g => g.roles).find(x => x.id === overKey.roleId);
     if (!r) return undefined;
     const rp = peopleOf(r);
-    const ranges: { id: string; dateRange: string; subtitle: string; level: "warning" | "error"; items: OverbookingItem[] }[] = [];
+    const ranges: { id: string; dateRange: string; subtitle: string; level: "warning" | "error"; items: OverbookingItem[]; onShow?: () => void }[] = [];
     const names = new Set<string>();
     (overKey.week != null ? [overKey.week] : weekLabels.map((_, i) => i)).forEach(w => {
       const raw = r.availability?.[w];
@@ -1581,6 +1581,14 @@ export function ManageRolesScreen({
           dateRange: weekLabels[w],
           subtitle: `${list.length > 1 && !overKey.name && now.name ? `${now.name} · ` : ""}${now.over} hours over this week`,
           level: now.level,
+          // "Show": close the panel and open this person's bookings (their schedule rows) under the role, scrolled into view. With nobody named, the first person on the role.
+          onShow: () => {
+            const who = now.name ?? rp.all[0]?.name;
+            setOverKey(null);
+            if (!who) return;
+            setScheduleOpen(prev => new Set(prev).add(scheduleKey(r.id, who)));
+            setTimeout(() => document.querySelector(`[data-schedule-group="${scheduleKey(r.id, who)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 350);
+          },
           items: [
             rp.booked.length > 1 && now.name && rp.booked.some(b => b.name === now.name) ? { roleName: r.title, bookingLabel: `Booked ${now.roleHours}h`, bookingCategory: "role-booked" as const } : { roleName: r.title, bookingLabel: `Requested ${now.roleHours}h`, bookingCategory: "role-partial" as const },
             ...now.items.map(({ hours: _h, ...item }) => item),
