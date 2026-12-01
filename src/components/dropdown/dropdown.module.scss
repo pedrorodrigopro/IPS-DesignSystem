@@ -60,6 +60,18 @@
   }
 }
 
+// Action items with a leading icon: the icon stays on the first line, the label can wrap
+.itemWithIcon {
+  align-items: flex-start;
+  gap: 8px;
+}
+.itemIcon {
+  flex-shrink: 0;
+  margin-top: 0;
+  color: var(--palette-blue-0);
+}
+.line1.line1Wrap { white-space: normal; line-height: 125%; }
+
 // Selection items: align to top so check icon aligns to first line on two-line items
 .itemSelection {
   padding: 4px 12px 4px 4px;

@@ -277,7 +277,7 @@ const ScheduleContext = createContext<{ open: Set<string>; toggle: (roleId: stri
   { open: new Set(), toggle: () => {}, hours: (_r, item, w) => item.hours[w] ?? null, edit: () => {} },
 );
 const SCHEDULE_ROW_H = 52;
-const SCHEDULE_NAME_W = 170;      // width of the floating name next to the role names
+const SCHEDULE_NAME_W = 210;      // width of the floating name next to the role names
 const SCHEDULE_LABEL_W = 340;     // ... and of the role-name block (fixed, so the names line up)
 const BOOKED_PILL_H = 34;         // height of a workforce member pill (avatar + 1px border); a row holding n pills is 16 + n pills + gaps high
 const BOOKED_GAP = 4;
@@ -327,8 +327,9 @@ function personRoleHours(role: RoleRow, rp: RolePeople, person: WMPerson, week: 
   return scheduleHours(role.id, item, week);
 }
 
-/** A workforce member as a pill (the removable Pill look: neutral-1 fill, 1px neutral-0 border): [×] avatar name [misalignment] [overbooking] [eye = schedule] [side panel = profile].
- *  Every icon is the IPS icon-tertiary Button (small), so it has the same hover state as the other buttons. */
+/** A workforce member as a pill (the removable Pill look: neutral-1 fill, 1px neutral-0 border): [×] [avatar + name = opens the profile side panel] [misalignment] [overbooking] [⋮ actions].
+ *  Every icon is the IPS icon-tertiary Button (small) and the avatar + name is a tertiary Button, so they all have the IPS hover state.
+ *  The ⋮ menu has one action: show / hide all of this person's bookings (their schedule rows under the role). */
 function WMPill({ name, rank, onRemove, removeLabel, shown, onToggle, onOpen, onMisalign, over, staticOverWeeks }: {
   name: string; rank?: string;
   onRemove?: () => void; removeLabel?: string;
@@ -340,6 +341,18 @@ function WMPill({ name, rank, onRemove, removeLabel, shown, onToggle, onOpen, on
   /** Overbooking told by the data but not calculable (no schedule): the warning icon only */
   staticOverWeeks?: string[];
 }) {
+  const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setMenu(null); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [menu]);
+  const openMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (menu) { setMenu(null); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - 268)) });
+  };
   const flag = over?.weeks.length ? over : staticOverWeeks?.length ? { weeks: staticOverWeeks, potential: false, onClick: undefined } : null;
   const kind = flag?.potential ? "Potential overbooking" : "Overbooking";
   return (
@@ -347,8 +360,10 @@ function WMPill({ name, rank, onRemove, removeLabel, shown, onToggle, onOpen, on
       {onRemove && (
         <Button kind="iconTertiary" size="small" title={`Remove ${name}`} aria-label={removeLabel ?? `Remove ${name}`} onClick={onRemove}><Icon name="cross" size={16} /></Button>
       )}
-      <Avatar initials={initialsOf(name)} size="small" />
-      <span style={{ ...body, fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "0 2px" }}>{name}</span>
+      <Button kind="tertiary" size="small" title="Open profile" aria-label={`Open profile of ${name}`} onClick={onOpen} style={{ minWidth: 0, gap: 6, borderRadius: 16 }}>
+        <Avatar initials={initialsOf(name)} size="small" />
+        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+      </Button>
       {onMisalign && (
         <Button kind="iconTertiary" size="small" title="Show misalignments" aria-label={`Show misalignments of ${name}`} onClick={onMisalign}>
           <Icon name="calendar-misaligned" size={16} style={{ color: "var(--palette-orange-3)" }} />
@@ -368,13 +383,22 @@ function WMPill({ name, rank, onRemove, removeLabel, shown, onToggle, onOpen, on
             : <span aria-label={kind} style={{ display: "inline-flex", cursor: "default", flexShrink: 0, padding: 5 }}><Icon name={flag.potential ? "overbooking-potential" : "warning"} size={16} style={{ color: "var(--palette-orange-1)" }} /></span>}
         </Tooltip>
       )}
-      {/* Schedule: the "hidden" eye turns into "shown" while this person's bookings are listed under the role (each person has their own eye) */}
-      <Button kind="iconTertiary" size="small" aria-pressed={shown} title={shown ? "Hide schedule" : "Show schedule"} aria-label={shown ? `Hide schedule of ${name}` : `Show schedule of ${name}`} onClick={onToggle}>
-        <Icon name={shown ? "shown" : "hidden"} size={16} />
+      <Button kind="iconTertiary" size="small" title="Actions" aria-label={`Actions for ${name}`} onClick={openMenu}>
+        <Icon name="menu-vertical" size={16} />
       </Button>
-      <Button kind="iconTertiary" size="small" title="Open profile" aria-label={`Open profile of ${name}`} onClick={onOpen}>
-        <Icon name="side-panel" size={16} />
-      </Button>
+      {menu && createPortal(
+        <>
+          <div style={{ position: "fixed", inset: 0, zIndex: 9500 }} onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null); }} />
+          <div role="menu" aria-label={`Actions for ${name}`} style={{ position: "fixed", zIndex: 9501, top: menu.top, left: menu.left, width: 260 }}>
+            <DropdownActions
+              items={[shown
+                ? { id: "toggle", icon: "hidden", label: "Hide all bookings from this Workforce Member" }
+                : { id: "toggle", icon: "shown", label: "Show all bookings from this Workforce Member" }]}
+              onSelect={() => { setMenu(null); onToggle(); }} />
+          </div>
+        </>,
+        document.body,
+      )}
     </span>
   );
 }
@@ -1025,7 +1049,11 @@ function RolesTable({ roles, showExtraColumns = false, rowActions = "dtt", selec
                           <div style={{ position: "absolute", zIndex: 1, top: -4, left: -12, width: SCHEDULE_NAME_W + 16, height: entry.groupSize * SCHEDULE_ROW_H, boxSizing: "border-box", padding: 8, background: "var(--palette-neutral-2)", borderBottom: "1px solid var(--palette-neutral-0)", borderRight: "1px solid var(--palette-neutral-0)" }}>
                             <Row gap={8} style={{ alignItems: "flex-start" }}>
                               <Avatar initials={initialsOf(person.name)} size="small" />
-                              <span style={{ ...body, fontWeight: 700, minWidth: 0, overflowWrap: "anywhere", lineHeight: "24px" }}>{person.name}</span>
+                              <span style={{ ...body, fontWeight: 700, minWidth: 0, flex: 1, overflowWrap: "anywhere", lineHeight: "24px" }}>{person.name}</span>
+                              {/* shortcut: hide this person's bookings (same as the ⋮ menu of their pill) */}
+                              <Button kind="iconTertiary" size="small" title="Hide all bookings from this Workforce Member" aria-label={`Hide schedule of ${person.name}`} onClick={() => scheduleCtx.toggle(role.id, person.name)}>
+                                <Icon name="hidden" size={16} />
+                              </Button>
                             </Row>
                           </div>
                         )}

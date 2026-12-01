@@ -19,6 +19,8 @@ export type DropdownItem = {
   id: string;
   label: string;
   subLabel?: string;
+  /** Actions dropdown only: icon before the label (16px). The label may then wrap onto more lines, the icon stays on the first one. */
+  icon?: IconName;
 };
 
 // ── Actions dropdown ──────────────────────────────────────────────────────────
@@ -37,12 +39,13 @@ export const DropdownActions = ({ items, onSelect, className }: DropdownActionsP
         <button
           key={item.id}
           type="button"
-          className={css.item}
+          className={classNames(css.item, { [css.itemWithIcon]: !!item.icon })}
           onClick={() => onSelect(item.id)}
         >
+          {item.icon && <Icon name={item.icon} size={16} className={css.itemIcon} />}
           {/* Wrap in texts column so line2 appears below line1 */}
           <span className={css.texts}>
-            <span className={css.line1}>{item.label}</span>
+            <span className={classNames(css.line1, { [css.line1Wrap]: !!item.icon })}>{item.label}</span>
             {item.subLabel && <span className={css.line2}>{item.subLabel}</span>}
           </span>
         </button>

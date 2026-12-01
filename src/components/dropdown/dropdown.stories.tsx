@@ -75,6 +75,20 @@ export const Actions: StoryFn = () => (
   />
 );
 
+// ── Actions with icons ────────────────────────────────────────────────────────
+
+export const ActionsWithIcons: StoryFn = () => (
+  <div style={{ width: 260 }}>
+    <DropdownActions
+      items={[
+        { id: "show", icon: "shown", label: "Show all bookings from this Workforce Member" },
+        { id: "hide", icon: "hidden", label: "Hide all bookings from this Workforce Member" },
+      ]}
+      onSelect={(id) => console.log("selected", id)}
+    />
+  </div>
+);
+
 // ── Actions double-line ───────────────────────────────────────────────────────
 
 export const ActionsDoubleLine: StoryFn = () => (
