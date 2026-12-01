@@ -749,7 +749,22 @@ const GRID_WEEKS: GridWeeks = [
   { month: "May 2026", weeks: ["W19","W20"] },
 ];
 const ALL_WEEKS = GRID_WEEKS.flatMap(m => m.weeks);
-const CELL_W    = 52; // px per week column
+const CELL_W    = 52; // px per week column (the minimum: on a wider screen the columns stretch to fill the calendar)
+
+/** Width of each of `count` columns so they fill the scroll container `ref` (minus `offset` px of other stuff in it, e.g. the left table), never narrower than `min`. Follows the container when it is resized. */
+function useFitWidth(ref: React.RefObject<HTMLElement | null>, count: number, min: number, offset = 0, watch?: unknown): number {
+  const [w, setW] = useState(min);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setW(Math.max(min, (el.clientWidth - offset) / count));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, count, min, offset, watch]);
+  return w;
+}
 
 type GridRow = {
   key:      string;
@@ -881,8 +896,9 @@ function GridCalendar({
   // The week header scrolls with the cells (the left column stays put)
   const headerRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const cellW = useFitWidth(bodyRef, allWeeks.length, CELL_W);
   useEffect(() => {
-    if (focusWeek) bodyRef.current?.scrollTo({ left: Math.max(0, (focusWeek.week - 2) * CELL_W), behavior: "smooth" });
+    if (focusWeek) bodyRef.current?.scrollTo({ left: Math.max(0, (focusWeek.week - 2) * cellW), behavior: "smooth" });
   }, [focusWeek?.n]);
 
   return (
@@ -896,11 +912,11 @@ function GridCalendar({
         <div style={{ width: 4, flexShrink: 0, background: "var(--palette-neutral-0)" }} />
         {/* Right: month + week headers stacked */}
         <div ref={headerRef} style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-         <div style={{ width: allWeeks.length * CELL_W, minHeight: "100%", display: "flex", flexDirection: "column" }}>
+         <div style={{ width: allWeeks.length * cellW, minHeight: "100%", display: "flex", flexDirection: "column" }}>
           {/* Month row */}
           <div style={{ display: "flex", height: 24, borderBottom: "1px solid var(--palette-neutral-0)" }}>
             {weeks.map(m => (
-              <div key={m.month} style={{ width: m.weeks.length * CELL_W, flexShrink: 0, padding: "2px 8px", borderRight: "2px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 12, fontWeight: 700, color: "var(--palette-blue-0)" }}>
+              <div key={m.month} style={{ width: m.weeks.length * cellW, flexShrink: 0, padding: "2px 8px", borderRight: "2px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 12, fontWeight: 700, color: "var(--palette-blue-0)" }}>
                 {m.month}
               </div>
             ))}
@@ -908,7 +924,7 @@ function GridCalendar({
           {/* Week number row */}
           <div style={{ display: "flex", flex: 1 }}>
             {allWeeks.map((w, i) => (
-              <div key={i} style={{ width: CELL_W, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRight: "1px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 11, fontWeight: 700, color: "var(--palette-blue-2)" }}>
+              <div key={i} style={{ width: cellW, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRight: "1px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 11, fontWeight: 700, color: "var(--palette-blue-2)" }}>
                 {w}
               </div>
             ))}
@@ -934,21 +950,21 @@ function GridCalendar({
         <div ref={bodyRef} style={{ flex: 1, minWidth: 0, overflowX: "auto", overflowY: "hidden" }}
           onScroll={e => { if (headerRef.current) headerRef.current.scrollLeft = (e.target as HTMLDivElement).scrollLeft; }}>
           {gridRows.map((row, ri) => (
-            <div key={row.key} style={{ position: "relative", display: "flex", width: allWeeks.length * CELL_W, height: flatRows[ri]?.height ?? ROW_H, borderBottom: "1px solid var(--palette-neutral-0)" }}>
+            <div key={row.key} style={{ position: "relative", display: "flex", width: allWeeks.length * cellW, height: flatRows[ri]?.height ?? ROW_H, borderBottom: "1px solid var(--palette-neutral-0)" }}>
               {row.pills ? (
                 // Role row as a role pill (no cells): grid lines per week, the green pill over the weeks that have requested hours
                 <>
                   {row.values.map((_, ci) => (
-                    <div key={ci} style={{ width: CELL_W, flexShrink: 0, height: "100%", borderLeft: "1px solid var(--palette-neutral-0)", boxSizing: "border-box" }} />
+                    <div key={ci} style={{ width: cellW, flexShrink: 0, height: "100%", borderLeft: "1px solid var(--palette-neutral-0)", boxSizing: "border-box" }} />
                   ))}
                   {row.pills.map(r => (
-                    <div key={r.start} style={{ position: "absolute", left: r.start * CELL_W, width: r.len * CELL_W, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none" }}>
+                    <div key={r.start} style={{ position: "absolute", left: r.start * cellW, width: r.len * cellW, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none" }}>
                       <BookingPill category={r.category} label={r.label} hours={r.hours} />
                     </div>
                   ))}
                 </>
               ) : row.values.map((val, ci) => (
-                <div key={ci} style={{ width: CELL_W, flexShrink: 0, height: "100%" }}>
+                <div key={ci} style={{ width: cellW, flexShrink: 0, height: "100%" }}>
                   <BookingCell
                     value={row.custom && val === 0 ? null : val}
                     category={row.custom && row.bookingIndex !== null && val === 0 ? "empty" : row.category}
@@ -962,7 +978,7 @@ function GridCalendar({
               ))}
               {/* Misalignment: a dashed orange pill outline (2px stroke, 8px radius) over the weeks of this profile row that are misaligned */}
               {row.dashed && dashedRuns(row.dashed).map(r => (
-                <div key={r.start} style={{ position: "absolute", left: r.start * CELL_W, width: r.len * CELL_W, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
+                <div key={r.start} style={{ position: "absolute", left: r.start * cellW, width: r.len * cellW, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
                   <BookingPill category="misaligned" label="" />
                 </div>
               ))}
@@ -1174,6 +1190,8 @@ function WorkforceGridCalendar({
     { month: "Apr 2027", weeks: ["W13"] },
   ];
   const allWfWeeks = WF_WEEKS_DATA.flatMap(m => m.weeks);
+  const wfScrollRef = useRef<HTMLDivElement>(null);
+  const cellW = useFitWidth(wfScrollRef, allWfWeeks.length, CELL_W, leftWidth + 4);
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -1184,14 +1202,14 @@ function WorkforceGridCalendar({
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", height: 24, borderBottom: "1px solid var(--palette-neutral-0)" }}>
             {WF_WEEKS_DATA.map(m => (
-              <div key={m.month} style={{ width: m.weeks.length * CELL_W, flexShrink: 0, padding: "2px 8px", borderRight: "2px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 12, fontWeight: 700, color: "var(--palette-blue-0)" }}>
+              <div key={m.month} style={{ width: m.weeks.length * cellW, flexShrink: 0, padding: "2px 8px", borderRight: "2px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 12, fontWeight: 700, color: "var(--palette-blue-0)" }}>
                 {m.month}
               </div>
             ))}
           </div>
           <div style={{ display: "flex", flex: 1 }}>
             {allWfWeeks.map((w, i) => (
-              <div key={i} style={{ width: CELL_W, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRight: "1px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 11, fontWeight: 700, color: "var(--palette-blue-2)" }}>
+              <div key={i} style={{ width: cellW, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRight: "1px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 11, fontWeight: 700, color: "var(--palette-blue-2)" }}>
                 {w}
               </div>
             ))}
@@ -1200,7 +1218,7 @@ function WorkforceGridCalendar({
       </div>
 
       {/* Single shared scroll */}
-      <div style={{ flex: 1, display: "flex", overflowY: "auto", overflowX: "auto" }}>
+      <div ref={wfScrollRef} style={{ flex: 1, display: "flex", overflowY: "auto", overflowX: "auto" }}>
         {/* LEFT — same flatRows */}
         <LeftBody rows={flatRows} leftWidth={leftWidth} tbl={tbl} />
         {/* Draggable divider */}
@@ -1214,7 +1232,7 @@ function WorkforceGridCalendar({
           {gridData.map((row, ri) => (
             <div key={ri} style={{ display: "flex", height: flatRows[ri]?.height ?? ROW_H, borderBottom: "1px solid var(--palette-neutral-0)", background: row.bg ?? "white" }}>
               {row.values.map((val, ci) => (
-                <div key={ci} style={{ width: CELL_W, flexShrink: 0, height: "100%" }}>
+                <div key={ci} style={{ width: cellW, flexShrink: 0, height: "100%" }}>
                   <BookingCell
                     value={val}
                     // If this booking has a colour (from Gantt pill), use it for the dot.
@@ -1450,6 +1468,9 @@ export function BookingEngineScreen({
   const effectiveCalendar: CalendarType = panel === "workforce"
     ? (wfView === "grid" ? "grid" : "gantt")
     : calendar;
+  // Gantt column width: the zoomed width, stretched so the days fill the calendar on a wide screen (no blank space to the right).
+  // The scroll area only exists while the Gantt shows, so the calendar type is a dependency.
+  const ganttFitW = useFitWidth(ganttScrollRef, GANTT_TOTAL_COLS, ganttColW, leftWidth + 4, effectiveCalendar);
 
   return (
     <div style={{ display: "flex", height: "var(--ips-vh, 100vh)", overflow: "hidden", background: "var(--palette-neutral-2)", cursor: isDragging ? "col-resize" : undefined }}>
@@ -1557,7 +1578,7 @@ export function BookingEngineScreen({
                 <div style={{ width: 4, flexShrink: 0, background: "var(--palette-neutral-0)" }} />
                 {/* Header gantt area — overflow hidden, synced via scroll */}
                 <div id="gantt-hdr" style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-                  <GanttHeader colW={ganttColW} weeks={gantt.weeks} from={ganttFrom ?? "2026-08-31"} />
+                  <GanttHeader colW={ganttFitW} weeks={gantt.weeks} from={ganttFrom ?? "2026-08-31"} />
                 </div>
               </div>
 
@@ -1580,7 +1601,7 @@ export function BookingEngineScreen({
                 </div>
                 <div style={{ flexShrink: 0 }}>
                   {flatRows.map(row => (
-                    <GanttRow key={row.key} height={row.height} pills={row.rightPills} colW={ganttColW} rolePillText={rolePillText} />
+                    <GanttRow key={row.key} height={row.height} pills={row.rightPills} colW={ganttFitW} rolePillText={rolePillText} />
                   ))}
                 </div>
               </div>
