@@ -497,6 +497,8 @@ export declare type DropdownItem = {
     id: string;
     label: string;
     subLabel?: string;
+    /** Actions dropdown only: icon before the label (16px). The label may then wrap onto more lines, the icon stays on the first one. */
+    icon?: IconName;
 };
 
 export declare const DropdownMultiSelection: ({ items, selectedIds, onSelectionChange, searchable, className, }: DropdownMultiSelectionProps) => JSX.Element;
