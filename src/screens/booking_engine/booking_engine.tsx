@@ -49,6 +49,8 @@ import type { BookingCellCategory } from "../../components/booking_cell/booking_
 
 import type { WFState } from "../../components/pill/pill";
 import { TablePropertiesSidePanel } from "../../components/side_panel/table_properties_side_panel";
+import { BookingEnginePreferencesSidePanel, DEFAULT_BOOKING_ENGINE_PREFERENCES } from "../../components/side_panel/booking_engine_preferences_side_panel";
+import type { BookingEnginePreferences } from "../../components/side_panel/booking_engine_preferences_side_panel";
 import {
   MAX_AUTO_LEFT, NO_TABLE_FIELDS, ROW_H, HEADER_H, TITLE_LABEL, FIELD_CATALOG,
   InlineLine, LeftBody, LeftHeader, configToTabs, engagementValues, hasTableColumns, pickFields, profileValues, roleValues, rowHeight, tableWidth, tabsToConfig,
@@ -1285,6 +1287,10 @@ export type BookingEngineScreenProps = {
   tableProperties?: TableFieldsConfig;
   /** A field was changed in the Table properties panel */
   onTableProperties?: (config: TableFieldsConfig) => void;
+  /** Booking Module preferences (the Preferences icon at the top right opens the panel). Default: DEFAULT_BOOKING_ENGINE_PREFERENCES */
+  preferences?: BookingEnginePreferences;
+  /** A preference was changed in the Booking Module preferences panel */
+  onPreferences?: (preferences: BookingEnginePreferences) => void;
   /** Navbar item clicked */
   onNavigate?: (id: string) => void;
   avatarInitials?: string;
@@ -1292,7 +1298,7 @@ export type BookingEngineScreenProps = {
 
 export function BookingEngineScreen({
   view: initialView = "engagements", calendar: initialCalendar = "gantt", panel: initialPanel = "projects",
-  engagements = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, onNavigate, avatarInitials,
+  engagements = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, onNavigate, avatarInitials,
 }: BookingEngineScreenProps) {
   const gantt = ganttFrom ? ganttWeeksFrom(ganttFrom) : { weeks: WEEKS, range: "31-08-2026 - 27-09-2026" };
   const [panel,    setPanel]    = useState<"projects" | "workforce">(initialPanel);
@@ -1316,6 +1322,8 @@ export function BookingEngineScreen({
   // Opens wide enough for the table columns (still resizable)
   const [leftWidth, setLeftWidth]           = useState(() => (hasTableColumns(tableCfg) ? Math.min(Math.max(420, tableWidth(tableCfg)), MAX_AUTO_LEFT) : 420));
   const [propsOpen,  setPropsOpen]          = useState(false);
+  const [prefsOpen,  setPrefsOpen]          = useState(false);
+  const [prefs,      setPrefs]              = useState<BookingEnginePreferences>(initialPreferences ?? DEFAULT_BOOKING_ENGINE_PREFERENCES);
   const [leftScroll, setLeftScroll]         = useState(0);
   const [isDragging, setIsDragging]         = useState(false);
   const [ganttColW,  setGanttColW]          = useState(GANTT_COL_DEFAULT);
@@ -1496,7 +1504,7 @@ export function BookingEngineScreen({
                 <InputSelect value="4% Workforce Utilization" />
               </span>
               {/* Preferences icon button */}
-              <Button kind="icon" size="regular" title="Preferences">
+              <Button kind="icon" size="regular" title="Preferences" onClick={() => setPrefsOpen(true)}>
                 <Icon name="preferences" size={16} />
               </Button>
             </div>
@@ -1677,6 +1685,14 @@ export function BookingEngineScreen({
         open={propsOpen}
         onClose={() => setPropsOpen(false)}
         data={{ variant: "be", tabs: configToTabs(tableCfg), onChange: changeTableProperties }}
+      />
+
+      {/* Booking Module preferences: opened by the Preferences icon at the top right */}
+      <BookingEnginePreferencesSidePanel
+        open={prefsOpen}
+        onClose={() => setPrefsOpen(false)}
+        preferences={prefs}
+        onChange={p => { setPrefs(p); onPreferences?.(p); }}
       />
 
       {/* Misalignments panel: opened by the misalignment icon of a role or of one of its bookings */}

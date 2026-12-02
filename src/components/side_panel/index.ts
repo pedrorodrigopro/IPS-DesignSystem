@@ -8,3 +8,4 @@ export * from "./misalignment_side_panel";
 export * from "./notifications_side_panel";
 export * from "./smart_allocate_side_panel";
 export * from "./suggest_side_panel";
+export * from "./booking_engine_preferences_side_panel";
