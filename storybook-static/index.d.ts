@@ -156,6 +156,26 @@ export declare type BookingCellProps = {
 
 export declare type BookingCellState = "default" | "read-only";
 
+export declare type BookingEnginePreferences = {
+    /** Calendar: hide weekends */
+    showWorkWeek: boolean;
+    /** Calendar: highlight misalignments between roles and bookings */
+    showMisalignments: boolean;
+    /** Workforce views: how many bookings are shown */
+    bookingsVisibility: BookingsVisibility;
+};
+
+export declare function BookingEnginePreferencesSidePanel({ open, onClose, preferences, onChange, }: BookingEnginePreferencesSidePanelProps): default_2.JSX.Element;
+
+export declare type BookingEnginePreferencesSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    /** Applied preferences (defaults to DEFAULT_BOOKING_ENGINE_PREFERENCES) */
+    preferences?: BookingEnginePreferences;
+    /** Called on every change: the host applies it straight away, there is no Apply button */
+    onChange?: (preferences: BookingEnginePreferences) => void;
+};
+
 export declare function BookingPill({ category, label, hours, nonDemand, otherBookings, size, className, onClick, }: BookingPillProps): default_2.JSX.Element;
 
 export declare type BookingPillCategory = "booking-blue" | "booking-red" | "booking-purple" | "engagement-booked" | "engagement-partial" | "role-booked" | "role-partial" | "pending" | "misaligned" | "hidden" | "preview";
@@ -298,6 +318,9 @@ export declare type BookingSlideshowRule = {
 };
 
 export declare type BookingSlideshowTab = "details" | "notes" | "history";
+
+/** Which bookings the Workforce views draw: only what the current zoom covers, or all of them (capped by the limits set in config) */
+export declare type BookingsVisibility = "current-zoom" | "all";
 
 export declare type BookingTab = "details" | "notes" | "history" | "edit" | "create-demand" | "create-single" | "create-repeated" | "edit-repeated" | "edit-hidden" | "edit-not-editable";
 
@@ -444,6 +467,8 @@ export declare type CheckboxProps = {
 };
 
 export declare type CustomValueType = "approved" | "awaiting" | "blocked" | "merged";
+
+export declare const DEFAULT_BOOKING_ENGINE_PREFERENCES: BookingEnginePreferences;
 
 export declare const Divider: ({ orientation, type, margins, isHovered, className, style, onDragHandleMouseDown, onMouseEnter, onMouseLeave, }: DividerProps) => JSX.Element;
 
