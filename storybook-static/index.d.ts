@@ -19,7 +19,8 @@ export declare type AccordionSize = "body" | "heading5" | "heading4";
 
 export declare type ActionItem = {
     label: string;
-    variant?: "primary" | "secondary";
+    /** "destructive": transparent with a red-0 border and text, like the Button destructive (e.g. the Confirm of a Remove dialog) */
+    variant?: "primary" | "secondary" | "destructive";
     onClick?: () => void;
     disabled?: boolean;
     /** Optional icon (leading unless iconPosition="right") */
