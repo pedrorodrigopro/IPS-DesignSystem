@@ -45,6 +45,7 @@ import type { WFState }    from "../../components/pill/pill";
 import { InputSelect } from "../../components/input/input";
 import { DropdownActions, DropdownSelection } from "../../components/dropdown/dropdown";
 import { ManageTagsModal, DEFAULT_TAG_OPTIONS, DEFAULT_PEOPLE_OPTIONS } from "../../modals/manage_tags/manage_tags_modal";
+import { RemoveStatusModal } from "../../modals/remove_status/remove_status_modal";
 import type { TagRolesResult, TagPrefill } from "../../modals/manage_tags/manage_tags_modal";
 import { SuggestSidePanel } from "../../components/side_panel/suggest_side_panel";
 import { BookingCell } from "../../components/booking_cell/booking_cell";
@@ -1433,7 +1434,7 @@ export type ManageRolesScreenProps = {
   defaultNotify?: string;
   /** Tags already on roles when the screen opens: role id → tag */
   initialTags?: Record<string, string>;
-  /** The × of a Booked WM pill was clicked (the host decides what unbooking means) */
+  /** Confirm was clicked in the "Remove status" dialog that the × of a Booked WM pill opens (the host decides what unbooking means) */
   onUnbook?: (info: { roleId: string; name: string }) => void;
   /** Candidates of the Suggest side panel (opened by clicking a Suggested WM cell); defaults to a sample list */
   suggestCandidates?: { shortlist?: SuggestCandidate[]; matches?: SuggestCandidate[]; other?: SuggestCandidate[] };
@@ -1474,6 +1475,9 @@ export function ManageRolesScreen({
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const counter = engagementCount > 0 ? `${plural(engagementCount, "engagement")} · ${plural(total, "role")}` : plural(total, "role");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The × of a Booked WM pill asks for confirmation first ("Remove status" modal)
+  const [removeStatus, setRemoveStatus] = useState<{ roleId: string; name: string }>({ roleId: "", name: "" });
+  const [removeStatusOpen, setRemoveStatusOpen] = useState(false);
   // Engagement and role selection are mutually exclusive: `mode` is the kind that made the current selection
   const [mode, setMode] = useState<SelectKind | null>(null);
   const [tagging, setTagging] = useState(false);
@@ -1701,7 +1705,7 @@ export function ManageRolesScreen({
     <ScheduleContext.Provider value={{ open: scheduleOpen, toggle: (roleId, name) => setScheduleOpen(prev => { const n = new Set(prev), k = scheduleKey(roleId, name); if (!n.delete(k)) n.add(k); return n; }),
       hours: scheduleHours,
       edit: c => { setScheduleEdits(prev => ({ ...prev, [`${c.roleId}:${c.scheduleId}`]: { ...prev[`${c.roleId}:${c.scheduleId}`], [c.weekIndex]: c.hours } })); onScheduleChange?.(c); } }}>
-    <BookedUnbookContext.Provider value={onUnbook ? ((r, name) => onUnbook({ roleId: r.id, name })) : undefined}>
+    <BookedUnbookContext.Provider value={(r, name) => { setRemoveStatus({ roleId: r.id, name }); setRemoveStatusOpen(true); }}>
     <SuggestContext.Provider value={suggestCtx}>
     <DeltaMissingContext.Provider value={deltaMissing}>
     <HoursEditsContext.Provider value={hoursEdits}>
@@ -1793,6 +1797,7 @@ export function ManageRolesScreen({
         />
       </div>
 
+      <RemoveStatusModal open={removeStatusOpen} onClose={() => setRemoveStatusOpen(false)} name={removeStatus.name} onConfirm={() => onUnbook?.(removeStatus)} />
       <ManageTagsModal open={tagging} prefill={tagPrefill} unit={tagTarget === "engagements" ? "engagement" : "role"} count={tagTarget === "engagements" ? taggedEngagements.length : tagRoleIds ? tagRoleIds.length : selectedRoles.length} items={tagTarget === "engagements" ? taggedEngagements.map(e => ({ label: e })) : (tagRoleIds ? groups.flatMap(g => g.roles).filter(x => tagRoleIds.includes(x.id)) : selectedRoles).map(r => ({ label: r.title, subLabel: r.engagement }))} onClose={() => { setTagging(false); setTagRoleIds(null); }} onUpdate={applyTag} tagOptions={tagOptions} peopleOptions={peopleOptions} defaultNotify={defaultNotify} />
       <SuggestSidePanel
         open={!!suggestRole}

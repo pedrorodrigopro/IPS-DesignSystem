@@ -81,6 +81,18 @@ $panel-shadow: 0 -8px 20px 4px rgba(207, 218, 247, 0.85);
   }
 }
 
+.destructive {
+  background-color: var(--palette-white-0);
+  border: 1px solid var(--palette-red-0);
+  color: var(--palette-red-0);
+
+  &:hover:not(:disabled) {
+    background-color: var(--palette-trans-0);
+    border-color: var(--palette-red-1);
+    color: var(--palette-red-1);
+  }
+}
+
 .disabled {
   opacity: 0.5;  // same as the IPS Button's disabled state
   cursor: not-allowed;

@@ -203,12 +203,13 @@ function RoleRowsScreen() {
       onFillBook={({ roleIds }) => showToast({ type: "success", message: `Fill & Book: ${roleIds.length} ${roleIds.length === 1 ? "role" : "roles"}` })}
       onOpenRole={id => showToast({ type: "success", message: `Open role ${id}` })}
       onOpenEngagement={name => showToast({ type: "success", message: `Open engagement ${name}` })}
+      onUnbook={({ name }) => showToast({ type: "success", message: `Booked status removed from ${name}` })}
     />
   );
 }
 
 export const RolledForwardRoleRows: Story = {
   name: "Manage Roles — Rolled forward (role rows)",
-  parameters: { docs: { description: { story: "The rolled-forward variant with role rows (roleRows): no merged engagement cell. The first column is Role (checkbox + editable title), the second Engagement (editable, one line with an ellipsis, one per row). On hover the Role and Engagement cells turn input-grey over the whole cell and show an “open” button, with the text fading out under it. Every editable cell has the same hover fill. Selection is by role." } } },
+  parameters: { docs: { description: { story: "The rolled-forward variant with role rows (roleRows): no merged engagement cell. The first column is Role (checkbox + editable title), the second Engagement (editable, one line with an ellipsis, one per row). On hover the Role and Engagement cells turn input-grey over the whole cell and show an “open” button, with the text fading out under it. Every editable cell has the same hover fill. Selection is by role. The × of a Booked WM pill opens the “Remove status” confirmation (Modals / Remove status); Confirm calls onUnbook." } } },
   render: () => <ToastProvider><RoleRowsScreen /></ToastProvider>,
 };

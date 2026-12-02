@@ -38,7 +38,8 @@ export type ActionsVariant = "content" | "sticky-screen" | "sticky-panel";
 
 export type ActionItem = {
   label: string;
-  variant?: "primary" | "secondary";
+  /** "destructive": transparent with a red-0 border and text, like the Button destructive (e.g. the Confirm of a Remove dialog) */
+  variant?: "primary" | "secondary" | "destructive";
   onClick?: () => void;
   disabled?: boolean;
   /** Optional icon (leading unless iconPosition="right") */
@@ -80,7 +81,7 @@ function ActionButton({ action }: { action: ActionItem }) {
       disabled={action.disabled}
       className={classNames(
         css.btn,
-        action.variant === "primary" ? css.primary : css.secondary,
+        action.variant === "primary" ? css.primary : action.variant === "destructive" ? css.destructive : css.secondary,
         action.disabled && css.disabled
       )}
       onClick={action.onClick}
