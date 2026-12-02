@@ -82,7 +82,7 @@ $panel-shadow: 0 -8px 20px 4px rgba(207, 218, 247, 0.85);
 }
 
 .disabled {
-  opacity: 0.4;
+  opacity: 0.5;  // same as the IPS Button's disabled state
   cursor: not-allowed;
 }
 

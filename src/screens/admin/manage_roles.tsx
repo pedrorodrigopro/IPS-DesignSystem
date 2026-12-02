@@ -1788,7 +1788,8 @@ export function ManageRolesScreen({
               All roles saved
             </span>
           ) : undefined}
-          rightActions={[{ label: showAvailability ? `${saveLabel} (${rolesWithSuggestion})` : saveLabel, variant: "primary", onClick: onSave }]}
+          // While the bulk banner is showing (rows selected) the footer's Fill & Book is disabled: the bulk actions apply to the selection first. The DTT editor's Save stays on.
+          rightActions={[{ label: showAvailability ? `${saveLabel} (${rolesWithSuggestion})` : saveLabel, variant: "primary", onClick: onSave, disabled: selectable && selected.size > 0 && rowActions !== "dtt" }]}
         />
       </div>
 
