@@ -1469,7 +1469,7 @@ export function BookingEngineScreen({
         }}>
           {/* Left section — pagination centred within left panel width */}
           <div style={{ width: leftWidth, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "8px" }}>
-            <Pagination total={59} current={page} onChange={setPage} />
+            <Pagination total={59} current={page} onChange={setPage} size="small" />
           </div>
           {/* Divider spacer */}
           <ColDivider handle={false} />
