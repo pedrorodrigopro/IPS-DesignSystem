@@ -15,7 +15,9 @@ const meta: Meta = {
           "Figma: l3JiE7ZmAsjSZY5Z7yPCOZ node 2:261721. " +
           "Split layout: left 620px engagement table with expandable role+booking rows | right Gantt calendar. " +
           "Booking pills from Figma fills: booking-blue rgba(124,168,237,0.8), engagement-booked rgba(106,130,197,0.8), role-booked rgba(26,175,163,0.8), partial rgba(255,255,255,0.4). " +
-          "Bottom bar: IPS Pagination + timeline minimap scroll indicator.",
+          "Bottom bar: IPS Pagination + timeline minimap: the thumb is the part of the timeline in view (drag it to scroll; drag an end to resize it, the end follows the mouse and the opposite end stays put). " +
+          "The date header follows what is in view: day labels (\"Mo 31\"), day numbers (\"31\") or the first day of each week (\"31\", \"07\"...) as you zoom out, with the month label kept at the left edge; " +
+          "the period next to the arrows and \"Custom (N days)\" follow it too. Gantt: 26 weeks; Grid: its weeks.",
       },
     },
   },

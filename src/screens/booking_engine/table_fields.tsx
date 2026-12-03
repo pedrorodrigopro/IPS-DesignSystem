@@ -346,7 +346,7 @@ const titleCss: React.CSSProperties = { fontFamily: "var(--font-family)", fontSi
 /** Height of the column-titles row under the sort row (the day row of the calendar header next to it) */
 export const TITLES_H = 28;
 /** Height of the calendar / table header without table columns */
-export const HEADER_H = 60;
+export const HEADER_H = 44;
 
 /**
  * Header of the left table, in every Booking Engine variant:

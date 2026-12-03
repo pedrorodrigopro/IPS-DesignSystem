@@ -21,7 +21,7 @@
 //   Gantt area:  white bg div, overflow hidden
 //   Bottom bar:  white bg + upward shadow (Actions sticky-screen pattern)
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, createContext, useContext } from "react";
 
 import { Navbar }       from "../../components/navbar/navbar";
 import { Header }       from "../../components/header/header";
@@ -56,6 +56,8 @@ import {
   InlineLine, LeftBody, LeftHeader, configToTabs, engagementValues, hasTableColumns, pickFields, profileValues, roleValues, rowHeight, tableWidth, tabsToConfig,
 } from "./table_fields";
 import type { LeftRowData, RowKind, TableFieldsConfig, TableLayout } from "./table_fields";
+import { TimelineHeader, ganttHeaderModel, p2, TIMELINE_DAYS, useTimeline, weekLabelMonday } from "./timeline";
+import type { HeaderMode, MonthSpan } from "./timeline";
 
 // ── Typography helpers ────────────────────────────────────────────────────────
 
@@ -99,6 +101,24 @@ function SubLine({ misaligned, onMisalignment, overbooked, onOverbooking, childr
   );
 }
 
+// The vertical divider between the left table and the calendar: the header row piece and the rows piece are one drag target. Hovering or dragging either turns the whole line blue (IPS draggable divider hover).
+const DividerCtx = createContext<{ onDragStart: (e: React.MouseEvent) => void; hot: boolean; setHover: (h: boolean) => void } | null>(null);
+function ColDivider({ handle = true, style }: { handle?: boolean; style?: React.CSSProperties }) {
+  const c = useContext(DividerCtx)!;
+  return (
+    <div
+      onMouseDown={c.onDragStart} onMouseEnter={() => c.setHover(true)} onMouseLeave={() => c.setHover(false)}
+      style={{ width: 4, flexShrink: 0, cursor: "col-resize", userSelect: "none", position: "relative", transition: "background-color 0.15s ease", background: c.hot ? "var(--palette-primary-0)" : "var(--palette-neutral-0)", ...style }}
+    >
+      {handle && (
+        <div style={{ position: "sticky", top: "50%", transform: "translateY(-50%)" }}>
+          <Divider orientation="vertical" type="draggable" isHovered={c.hot} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Row({ children, gap = 8, style }: { children: React.ReactNode; gap?: number; style?: React.CSSProperties }) {
   return <div style={{ display: "flex", alignItems: "center", gap, ...style }}>{children}</div>;
 }
@@ -108,95 +128,29 @@ function SB({ children, style }: { children: React.ReactNode; style?: React.CSSP
 
 // ── Gantt calendar header ─────────────────────────────────────────────────────
 
-const WEEKS = [
-  { label: "31 Aug - 6 Sep (W36)", days: ["Mo 31","Tu 1","We 2","Th 3","Fr 4","Sa 5","Su 6"] },
-  { label: "7 Sep - 13 Sep (W37)", days: ["Mo 7","Tu 8","We 9","Th 10","Fr 11","Sa 12","Su 13"] },
-  { label: "14 Sep - 20 Sep (W38)", days: ["Mo 14","Tu 15","We 16","Th 17","Fr 18","Sa 19","Su 20"] },
-  { label: "21 Sep - 27 Sep (W39)", days: ["Mo 21","Tu 22","We 23","Th 24","Fr 25","Sa 26","Su 27"] },
-];
-
-// The four weeks (28 days) of the Gantt from a given Monday ("YYYY-MM-DD"): header labels with the ISO week number, and the date range text next to the arrows
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DOW = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-const p2 = (n: number) => String(n).padStart(2, "0");
-function isoWeek(d: Date): number {
-  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
-  const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
-  return Math.ceil(((t.getTime() - y0.getTime()) / 86400000 + 1) / 7);
-}
-function ganttWeeksFrom(from: string): { weeks: typeof WEEKS; range: string } {
-  const start = new Date(`${from}T00:00:00Z`);
-  const day = (i: number) => new Date(start.getTime() + i * 86400000);
-  const fmt = (d: Date) => `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
-  const weeks = [0, 1, 2, 3].map(w => ({
-    label: `${fmt(day(w * 7))} - ${fmt(day(w * 7 + 6))} (W${isoWeek(day(w * 7))})`,
-    days: DOW.map((n, i) => `${n} ${day(w * 7 + i).getUTCDate()}`),
-  }));
-  const dmy = (d: Date) => `${p2(d.getUTCDate())}-${p2(d.getUTCMonth() + 1)}-${d.getUTCFullYear()}`;
-  return { weeks, range: `${dmy(day(0))} - ${dmy(day(27))}` };
-}
-
-// Month row of the Gantt header: the 28 days grouped by month ("Nov 2026"), a month that changes mid-week splits the week
-function monthSpans(from: string): { label: string; days: number }[] {
-  const start = new Date(`${from}T00:00:00Z`);
-  const spans: { label: string; days: number }[] = [];
-  for (let i = 0; i < GANTT_TOTAL_COLS; i++) {
-    const d = new Date(start.getTime() + i * 86400000);
-    const label = `${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-    if (spans.length && spans[spans.length - 1].label === label) spans[spans.length - 1].days++;
-    else spans.push({ label, days: 1 });
-  }
-  return spans;
-}
-
-// Header: 60px (month 20 + week 20 + day 20); with table columns the left header grows by the column-titles row and the day row grows with it
-function GanttHeader({ colW = GANTT_COL_DEFAULT, weeks = WEEKS, from = "2026-08-31" }: { colW?: number; weeks?: typeof WEEKS; from?: string }) {
-  const totalW = colW * GANTT_TOTAL_COLS;
-  const lbl: React.CSSProperties = { boxSizing: "border-box", display: "flex", alignItems: "center", whiteSpace: "nowrap", overflow: "hidden", fontFamily: "var(--font-family)" };
-  return (
-    <div style={{ background: "white", width: totalW, minWidth: totalW, height: "100%", minHeight: HEADER_H, display: "flex", flexDirection: "column" }}>
-      {/* Month labels */}
-      <div style={{ display: "flex", height: 20, flexShrink: 0, borderBottom: "1px solid var(--palette-neutral-0)" }}>
-        {monthSpans(from).map(m => (
-          <div key={m.label} style={{ ...lbl, width: m.days * colW, flexShrink: 0, padding: "0 8px", borderRight: "2px solid var(--palette-neutral-0)", fontSize: 12, fontWeight: 700, color: "var(--palette-blue-0)" }}>
-            {m.days * colW >= 110 ? m.label : m.label.split(" ")[0]}
-          </div>
-        ))}
-      </div>
-      {/* Week labels */}
-      <div style={{ display: "flex", height: 20, flexShrink: 0 }}>
-        {weeks.map(w => (
-          <div key={w.label} style={{ ...lbl, width: 7 * colW, flexShrink: 0, padding: "0 8px", borderRight: "1px solid var(--palette-neutral-0)", fontSize: 11, fontWeight: 600, color: "var(--palette-blue-2)" }}>
-            {w.label}
-          </div>
-        ))}
-      </div>
-      {/* Day labels */}
-      <div style={{ display: "flex", flex: 1, minHeight: 20, borderTop: "1px solid var(--palette-neutral-0)" }}>
-        {weeks.flatMap(w => w.days).map((d, i) => (
-          <div key={i} style={{ ...lbl, width: colW, flexShrink: 0, justifyContent: "center", padding: "0 4px", borderRight: "1px solid var(--palette-neutral-0)", fontSize: 10, color: "var(--palette-blue-2)" }}>
-            {d}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+// The Gantt timeline is 26 weeks (182 days) from a Monday; the calendar shows part of it (see ./timeline for how the header follows what is in view).
+// colW = px per day. What each column says depends on the zoom: "Mo 31" (day), "31" (day number) or the first day of the week.
+function GanttHeader({ colW, mode, start }: { colW: number; mode: HeaderMode; start: Date }) {
+  const { months, labels } = ganttHeaderModel(start, mode);
+  return <TimelineHeader months={months} labels={labels} colW={mode === "week" ? colW * 7 : colW} />;
 }
 
 // ── Gantt row ─────────────────────────────────────────────────────────────────
 
 // Each Gantt row aligns with a left-panel row (60px height)
 // Pills are positioned absolutely across the day columns
-const GANTT_TOTAL_COLS = 28; // 4 weeks × 7 days
-const GANTT_COL_MIN = 24;
-const GANTT_COL_MAX = 96;
-const GANTT_COL_DEFAULT = 48;
+const GANTT_TOTAL_COLS = TIMELINE_DAYS; // 26 weeks of days
+const GANTT_COL_DEFAULT = 48;           // px per day: 28 days on a 1440px screen
 
-function GanttRow({ height = 60, pills, colW, rolePillText = true }: {
+// Vertical lines every `u` px (the last px of each column)
+const gridLines = (u: number) => `repeating-linear-gradient(90deg, transparent 0, transparent ${u - 1}px, var(--palette-neutral-0) ${u - 1}px, var(--palette-neutral-0) ${u}px)`;
+
+function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true }: {
   height?: number;
   pills?: { category: BookingPillCategory; label: string; hours?: string; startCol: number; spanCols: number }[];
   colW?: number;
+  /** px between the vertical lines: one day, or one week when the header shows weeks */
+  gridUnit?: number;
   /** Role pills show the role's title and requested hours (the BookingPill "Role" story), never a plain bar. Pass false only to hide the text. */
   rolePillText?: boolean;
 }) {
@@ -204,17 +158,13 @@ function GanttRow({ height = 60, pills, colW, rolePillText = true }: {
   const cw = colW ?? GANTT_COL_DEFAULT;
   const totalW = cw * totalCols;
   return (
-    <div style={{ position: "relative", height, borderBottom: "1px solid var(--palette-neutral-0)", display: "flex", width: totalW, minWidth: totalW }}>
-      {/* Day column grid lines */}
-      {Array.from({ length: totalCols }).map((_, i) => (
-        <div key={i} style={{ width: cw, flexShrink: 0, borderRight: "1px solid var(--palette-neutral-0)", height: "100%" }} />
-      ))}
+    <div style={{ position: "relative", height, borderBottom: "1px solid var(--palette-neutral-0)", display: "flex", width: totalW, minWidth: totalW, backgroundImage: gridLines(gridUnit ?? cw) }}>
       {/* Booking pills */}
       {pills?.map((pill, i) => (
         <div key={i} style={{
           position: "absolute",
-          left: `${(pill.startCol / totalCols) * 100}%`,
-          width: `${(pill.spanCols / totalCols) * 100}%`,
+          left: pill.startCol * cw,
+          width: pill.spanCols * cw,
           top: "50%", transform: "translateY(-50%)",
           padding: "0 2px",
         }}>
@@ -753,19 +703,16 @@ const GRID_WEEKS: GridWeeks = [
 const ALL_WEEKS = GRID_WEEKS.flatMap(m => m.weeks);
 const CELL_W    = 52; // px per week column (the minimum: on a wider screen the columns stretch to fill the calendar)
 
-/** Width of each of `count` columns so they fill the scroll container `ref` (minus `offset` px of other stuff in it, e.g. the left table), never narrower than `min`. Follows the container when it is resized. */
-function useFitWidth(ref: React.RefObject<HTMLElement | null>, count: number, min: number, offset = 0, watch?: unknown): number {
-  const [w, setW] = useState(min);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const update = () => setW(Math.max(min, (el.clientWidth - offset) / count));
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref, count, min, offset, watch]);
-  return w;
+/** Month and week labels of a Grid header: a week is shown as the date its week starts on ("09"), never as a week number */
+function gridHeaderModel(weeks: GridWeeks): { months: MonthSpan[]; labels: string[] } {
+  return {
+    months: weeks.map(m => ({ label: m.month, short: m.month.split(" ")[0], n: m.weeks.length })),
+    labels: weeks.flatMap(m => m.weeks.map(w => { const d = weekLabelMonday(m.month, w); return d ? p2(d.getUTCDate()) : w; })),
+  };
+}
+/** The Monday the first week of a Grid starts on (the timeline start the period text counts from) */
+function gridStart(weeks: GridWeeks, fallback: Date): Date {
+  return (weeks[0] && weekLabelMonday(weeks[0].month, weeks[0].weeks[0])) || fallback;
 }
 
 type GridRow = {
@@ -876,7 +823,7 @@ function GridCalendar({
   engagements, view,
   flatRows, leftWidth, onDragStart, tbl,
   expanded, expandedRoles,
-  weeks = GRID_WEEKS, roleRow = "cells", countLabel = "874 projects", onCellChange, focusWeek,
+  weeks = GRID_WEEKS, roleRow = "cells", countLabel = "874 projects", onCellChange, focusWeek, scrollRef, onScroll, colW: cellW,
 }: {
   engagements: EngagementEntry[];
   view: ViewType;
@@ -892,15 +839,19 @@ function GridCalendar({
   onCellChange?: (change: GridCellChange) => void;
   /** Scrolls the cells so this week column is in view (a new `n` scrolls again) */
   focusWeek?: { week: number; n: number } | null;
+  /** The cells' horizontal scroller (shared with the bottom scroll bar) */
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  onScroll: () => void;
+  /** Width of a week column (the screen's zoom) */
+  colW: number;
 }) {
   const allWeeks = weeks.flatMap(m => m.weeks);
   const gridRows = buildGridRows(engagements, view, expanded, expandedRoles, allWeeks.length, roleRow);
   // The week header scrolls with the cells (the left column stays put)
   const headerRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const cellW = useFitWidth(bodyRef, allWeeks.length, CELL_W);
+  const header = gridHeaderModel(weeks);
   useEffect(() => {
-    if (focusWeek) bodyRef.current?.scrollTo({ left: Math.max(0, (focusWeek.week - 2) * cellW), behavior: "smooth" });
+    if (focusWeek) scrollRef.current?.scrollTo({ left: Math.max(0, (focusWeek.week - 2) * cellW), behavior: "smooth" });
   }, [focusWeek?.n]);
 
   return (
@@ -911,27 +862,10 @@ function GridCalendar({
         {/* Left header — identical to Gantt */}
         <LeftHeader leftWidth={leftWidth} tbl={tbl} sort={<InputSelect value="Latest first" />} count={countLabel} />
         {/* Divider */}
-        <div style={{ width: 4, flexShrink: 0, background: "var(--palette-neutral-0)" }} />
-        {/* Right: month + week headers stacked */}
+        <ColDivider handle={false} />
+        {/* Right: month + week-start headers (follow the cells' sideways scroll) */}
         <div ref={headerRef} style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-         <div style={{ width: allWeeks.length * cellW, minHeight: "100%", display: "flex", flexDirection: "column" }}>
-          {/* Month row */}
-          <div style={{ display: "flex", height: 24, borderBottom: "1px solid var(--palette-neutral-0)" }}>
-            {weeks.map(m => (
-              <div key={m.month} style={{ width: m.weeks.length * cellW, flexShrink: 0, padding: "2px 8px", borderRight: "2px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 12, fontWeight: 700, color: "var(--palette-blue-0)" }}>
-                {m.month}
-              </div>
-            ))}
-          </div>
-          {/* Week number row */}
-          <div style={{ display: "flex", flex: 1 }}>
-            {allWeeks.map((w, i) => (
-              <div key={i} style={{ width: cellW, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRight: "1px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 11, fontWeight: 700, color: "var(--palette-blue-2)" }}>
-                {w}
-              </div>
-            ))}
-          </div>
-         </div>
+          <TimelineHeader months={header.months} labels={header.labels} colW={cellW} />
         </div>
       </div>
 
@@ -942,15 +876,11 @@ function GridCalendar({
         <LeftBody rows={flatRows} leftWidth={leftWidth} tbl={tbl} />
 
         {/* Draggable divider — same as Gantt */}
-        <div onMouseDown={onDragStart} style={{ width: 4, flexShrink: 0, cursor: "col-resize", background: "var(--palette-neutral-0)", position: "relative", userSelect: "none" }}>
-          <div style={{ position: "sticky", top: "50%", transform: "translateY(-50%)" }}>
-            <Divider orientation="vertical" type="draggable" />
-          </div>
-        </div>
+        <ColDivider />
 
         {/* RIGHT — grid data rows (one per flatRow, same ROW_H) */}
-        <div ref={bodyRef} style={{ flex: 1, minWidth: 0, overflowX: "auto", overflowY: "hidden" }}
-          onScroll={e => { if (headerRef.current) headerRef.current.scrollLeft = (e.target as HTMLDivElement).scrollLeft; }}>
+        <div ref={scrollRef} style={{ flex: 1, minWidth: 0, overflowX: "auto", overflowY: "hidden" }}
+          onScroll={e => { if (headerRef.current) headerRef.current.scrollLeft = (e.target as HTMLDivElement).scrollLeft; onScroll(); }}>
           {gridRows.map((row, ri) => (
             <div key={row.key} style={{ position: "relative", display: "flex", width: allWeeks.length * cellW, height: flatRows[ri]?.height ?? ROW_H, borderBottom: "1px solid var(--palette-neutral-0)" }}>
               {row.pills ? (
@@ -1152,8 +1082,20 @@ function wfCellCategory(booked: number, _available: number): BookingCellCategory
   return "blue"; // simplification — could be red/orange based on ratio
 }
 
+// Workforce grid weeks: month + the ISO weeks under it
+const WF_WEEKS_DATA: GridWeeks = [
+  { month: "Oct 2026", weeks: ["W40","W41","W42","W43","W44"] },
+  { month: "Nov 2026", weeks: ["W45","W46","W47","W48"] },
+  { month: "Dec 2026", weeks: ["W49","W50","W51","W52"] },
+  { month: "Jan 2027", weeks: ["W1","W2","W3","W4"] },
+  { month: "Feb 2027", weeks: ["W5","W6","W7","W8"] },
+  { month: "Mar 2027", weeks: ["W9","W10","W11","W12"] },
+  { month: "Apr 2027", weeks: ["W13"] },
+];
+const WF_WEEK_COUNT = WF_WEEKS_DATA.flatMap(m => m.weeks).length;
+
 function WorkforceGridCalendar({
-  profiles, flatRows, leftWidth, onDragStart, tbl, expanded,
+  profiles, flatRows, leftWidth, onDragStart, tbl, expanded, scrollRef, onScroll, colW: cellW,
 }: {
   profiles: WorkforceProfile[];
   flatRows: FlatRow[];
@@ -1161,19 +1103,25 @@ function WorkforceGridCalendar({
   onDragStart: (e: React.MouseEvent) => void;
   tbl: TableLayout;
   expanded: Set<string>;
+  /** The cells' horizontal scroller (shared with the bottom scroll bar) */
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  onScroll: () => void;
+  /** Width of a week column (the screen's zoom) */
+  colW: number;
 }) {
-  // Build grid rows aligned to flatRows
+  // Build grid rows aligned to flatRows; every row has one cell per week column
   const gridData: { values: number[]; readOnly: boolean; bg?: string; dotCategory?: BookingCellCategory }[] = [];
+  const pad = (v: number[]) => Array.from({ length: WF_WEEK_COUNT }, (_, i) => v[i] ?? 0);
 
   profiles.forEach(profile => {
     // Profile header row — read-only aggregate
-    gridData.push({ values: Array.from({ length: WF_WEEK_N }, (_, i) => i % 4 === 0 ? 0 : 38), readOnly: true });
+    gridData.push({ values: Array.from({ length: WF_WEEK_COUNT }, (_, i) => i % 4 === 0 ? 0 : 38), readOnly: true });
 
     if (!expanded.has(profile.id)) return;
 
     profile.bookings.forEach(booking => {
       gridData.push({
-        values: booking.gridValues ?? Array.from({ length: WF_WEEK_N }, () => 0),
+        values: pad(booking.gridValues ?? []),
         readOnly: false,
         bg: "var(--palette-neutral-2)",
         // Dot colour matches the Gantt pill category for this booking
@@ -1182,57 +1130,32 @@ function WorkforceGridCalendar({
     });
   });
 
-  const WF_WEEKS_DATA = [
-    { month: "Oct 2026", weeks: ["W40","W41","W42","W43","W44"] },
-    { month: "Nov 2026", weeks: ["W45","W46","W47","W48"] },
-    { month: "Dec 2026", weeks: ["W49","W50","W51","W52"] },
-    { month: "Jan 2027", weeks: ["W1","W2","W3","W4"] },
-    { month: "Feb 2027", weeks: ["W5","W6","W7","W8"] },
-    { month: "Mar 2027", weeks: ["W9","W10","W11","W12"] },
-    { month: "Apr 2027", weeks: ["W13"] },
-  ];
-  const allWfWeeks = WF_WEEKS_DATA.flatMap(m => m.weeks);
-  const wfScrollRef = useRef<HTMLDivElement>(null);
-  const cellW = useFitWidth(wfScrollRef, allWfWeeks.length, CELL_W, leftWidth + 4);
+  // The week header scrolls with the cells (the left column stays put)
+  const headerRef = useRef<HTMLDivElement>(null);
+  const header = gridHeaderModel(WF_WEEKS_DATA);
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      {/* Header row: left sort | divider | month/week headers */}
+      {/* Header row: left sort | divider | month + week-start headers */}
       <div style={{ display: "flex", flexShrink: 0, minHeight: HEADER_H, borderBottom: "1px solid var(--palette-neutral-0)", background: "white" }}>
         <LeftHeader leftWidth={leftWidth} tbl={tbl} sort={<InputSelect value="A-Z" />} count="274 profiles" />
-        <div style={{ width: 4, flexShrink: 0, background: "var(--palette-neutral-0)" }} />
-        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", height: 24, borderBottom: "1px solid var(--palette-neutral-0)" }}>
-            {WF_WEEKS_DATA.map(m => (
-              <div key={m.month} style={{ width: m.weeks.length * cellW, flexShrink: 0, padding: "2px 8px", borderRight: "2px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 12, fontWeight: 700, color: "var(--palette-blue-0)" }}>
-                {m.month}
-              </div>
-            ))}
-          </div>
-          <div style={{ display: "flex", flex: 1 }}>
-            {allWfWeeks.map((w, i) => (
-              <div key={i} style={{ width: cellW, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRight: "1px solid var(--palette-neutral-0)", fontFamily: "var(--font-family)", fontSize: 11, fontWeight: 700, color: "var(--palette-blue-2)" }}>
-                {w}
-              </div>
-            ))}
-          </div>
+        <ColDivider handle={false} />
+        <div ref={headerRef} style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
+          <TimelineHeader months={header.months} labels={header.labels} colW={cellW} />
         </div>
       </div>
 
-      {/* Single shared scroll */}
-      <div ref={wfScrollRef} style={{ flex: 1, display: "flex", overflowY: "auto", overflowX: "auto" }}>
+      {/* Vertical scroll shared by the left rows and the cells; the cells scroll sideways on their own */}
+      <div style={{ flex: 1, display: "flex", overflowY: "auto", overflowX: "hidden" }}>
         {/* LEFT — same flatRows */}
         <LeftBody rows={flatRows} leftWidth={leftWidth} tbl={tbl} />
         {/* Draggable divider */}
-        <div onMouseDown={onDragStart} style={{ width: 4, flexShrink: 0, cursor: "col-resize", background: "var(--palette-neutral-0)", position: "relative", userSelect: "none" }}>
-          <div style={{ position: "sticky", top: "50%", transform: "translateY(-50%)" }}>
-            <Divider orientation="vertical" type="draggable" />
-          </div>
-        </div>
+        <ColDivider />
         {/* RIGHT — BookingCell grid */}
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div ref={scrollRef} style={{ flex: 1, minWidth: 0, overflowX: "auto", overflowY: "hidden" }}
+          onScroll={e => { if (headerRef.current) headerRef.current.scrollLeft = (e.target as HTMLDivElement).scrollLeft; onScroll(); }}>
           {gridData.map((row, ri) => (
-            <div key={ri} style={{ display: "flex", height: flatRows[ri]?.height ?? ROW_H, borderBottom: "1px solid var(--palette-neutral-0)", background: row.bg ?? "white" }}>
+            <div key={ri} style={{ display: "flex", width: WF_WEEK_COUNT * cellW, height: flatRows[ri]?.height ?? ROW_H, borderBottom: "1px solid var(--palette-neutral-0)", background: row.bg ?? "white" }}>
               {row.values.map((val, ci) => (
                 <div key={ci} style={{ width: cellW, flexShrink: 0, height: "100%" }}>
                   <BookingCell
@@ -1274,7 +1197,7 @@ export type BookingEngineScreenProps = {
   initialExpanded?: { engagements?: string[]; roles?: string[] };
   /** The Filter icon button of the toolbar was clicked (e.g. a prototype applies a filter straight away instead of opening the drawer) */
   onFilter?: () => void;
-  /** Gantt: first Monday ("YYYY-MM-DD") of the 28 days shown: week labels, day labels and the date range follow it (default 31 Aug 2026) */
+  /** Gantt: first Monday ("YYYY-MM-DD") of the 26-week timeline: the header labels and the period next to the arrows count from it (default 31 Aug 2026) */
   ganttFrom?: string;
   /** Counter at the top-left of the calendar, Grid and Gantt (default "874 projects") */
   countLabel?: string;
@@ -1300,7 +1223,7 @@ export function BookingEngineScreen({
   view: initialView = "engagements", calendar: initialCalendar = "gantt", panel: initialPanel = "projects",
   engagements = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, onNavigate, avatarInitials,
 }: BookingEngineScreenProps) {
-  const gantt = ganttFrom ? ganttWeeksFrom(ganttFrom) : { weeks: WEEKS, range: "31-08-2026 - 27-09-2026" };
+  const ganttStart = new Date(`${ganttFrom ?? "2026-08-31"}T00:00:00Z`);
   const [panel,    setPanel]    = useState<"projects" | "workforce">(initialPanel);
   const [view,     setView]     = useState<ViewType>(initialView);
   const [calendar, setCalendar] = useState<CalendarType>(initialCalendar);
@@ -1326,101 +1249,15 @@ export function BookingEngineScreen({
   const [prefs,      setPrefs]              = useState<BookingEnginePreferences>(initialPreferences ?? DEFAULT_BOOKING_ENGINE_PREFERENCES);
   const [leftScroll, setLeftScroll]         = useState(0);
   const [isDragging, setIsDragging]         = useState(false);
-  const [ganttColW,  setGanttColW]          = useState(GANTT_COL_DEFAULT);
+  const [dividerHover, setDividerHover]     = useState(false);
   const [misRole,    setMisRole]            = useState<string | null>(null);        // role whose Misalignments panel is open
   const [focusWeek,  setFocusWeek]          = useState<{ week: number; n: number } | null>(null);
   const [overKey,    setOverKey]            = useState<{ roleId: string; bi: number } | null>(null);   // booking whose Overbookings panel is open
   const openMisalignment = (roleId: string) => setMisRole(roleId);
   const openOverbooking = (roleId: string, bi: number) => setOverKey({ roleId, bi });
 
-  // ── Timeline minimap state ────────────────────────────────────────────────
-  const [thumbLeft, setThumbLeft] = useState(0);
-  const ganttScrollRef = useRef<HTMLDivElement>(null);
-
-  // Derived: thumb width = viewport/totalWidth ratio
-  const ganttTotalW = ganttColW * GANTT_TOTAL_COLS;
-
-  // Recompute thumb size + position from scroll state
-  const onGanttScroll = useCallback(() => {
-    const el = ganttScrollRef.current;
-    if (!el) return;
-    const scrollable = el.scrollWidth - el.clientWidth;
-    const ratio = scrollable > 0 ? el.scrollLeft / scrollable : 0;
-    const tw = Math.min(100, (el.clientWidth / el.scrollWidth) * 100);
-    setThumbLeft(ratio * (100 - tw));
-  }, []);
-
-  // Thumb width derived from current colW (recalculated on render via ref)
-  const getThumbWidth = () => {
-    const el = ganttScrollRef.current;
-    if (!el || el.scrollWidth === 0) return 30;
-    return Math.min(100, (el.clientWidth / el.scrollWidth) * 100);
-  };
-
-  // Drag thumb body → scroll gantt
-  const onThumbDrag = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const track = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-minimap-track]");
-    if (!track) return;
-    const trackW    = track.getBoundingClientRect().width;
-    const startX    = e.clientX;
-    const tw        = getThumbWidth();
-    const startLeft = thumbLeft;
-    const onMove = (me: MouseEvent) => {
-      const dx      = me.clientX - startX;
-      const newLeft = Math.max(0, Math.min(100 - tw, startLeft + (dx / trackW) * 100));
-      setThumbLeft(newLeft);
-      const el = ganttScrollRef.current;
-      if (el) {
-        const ratio = newLeft / Math.max(1, 100 - tw);
-        el.scrollLeft = ratio * (el.scrollWidth - el.clientWidth);
-      }
-    };
-    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  };
-
-  // Drag left handle → zoom out (increase colW = wider columns = scroll to left)
-  const onLeftHandleDrag = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const track = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-minimap-track]");
-    if (!track) return;
-    const trackW   = track.getBoundingClientRect().width;
-    const startX   = e.clientX;
-    const startColW = ganttColW;
-    const onMove = (me: MouseEvent) => {
-      // dragging left = zoom out (smaller colW), dragging right = zoom in (larger colW)
-      const dx = me.clientX - startX;
-      const newColW = Math.max(GANTT_COL_MIN, Math.min(GANTT_COL_MAX, startColW - Math.round(dx / (trackW / GANTT_TOTAL_COLS))));
-      setGanttColW(newColW);
-      setTimeout(onGanttScroll, 0);
-    };
-    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  };
-
-  // Drag right handle → zoom in (decrease colW = narrower columns = more visible)
-  const onRightHandleDrag = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const track = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-minimap-track]");
-    if (!track) return;
-    const trackW   = track.getBoundingClientRect().width;
-    const startX   = e.clientX;
-    const startColW = ganttColW;
-    const onMove = (me: MouseEvent) => {
-      const dx = me.clientX - startX;
-      const newColW = Math.max(GANTT_COL_MIN, Math.min(GANTT_COL_MAX, startColW + Math.round(dx / (trackW / GANTT_TOTAL_COLS))));
-      setGanttColW(newColW);
-      setTimeout(onGanttScroll, 0);
-    };
-    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  };
+  // The calendar's horizontal scroller (Gantt, Projects Grid or Workforce Grid: only one shows at a time); the bottom bar and the date header follow it
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const toggleEng  = (id: string) => setExpanded(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toggleRole = (id: string) => setExpandedRoles(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -1476,11 +1313,22 @@ export function BookingEngineScreen({
   const effectiveCalendar: CalendarType = panel === "workforce"
     ? (wfView === "grid" ? "grid" : "gantt")
     : calendar;
-  // Gantt column width: the zoomed width, stretched so the days fill the calendar on a wide screen (no blank space to the right).
-  // The scroll area only exists while the Gantt shows, so the calendar type is a dependency.
-  const ganttFitW = useFitWidth(ganttScrollRef, GANTT_TOTAL_COLS, ganttColW, leftWidth + 4, effectiveCalendar);
+  // The timeline of the calendar in view: Gantt = 26 weeks of days from a Monday; Grid = its weeks. Zoom, the part in view (thumb) and the period text come from here.
+  const isGantt = effectiveCalendar === "gantt";
+  const gridWeeks: GridWeeks = panel === "workforce" ? WF_WEEKS_DATA : (weeks ?? GRID_WEEKS);
+  const weekCount = gridWeeks.flatMap(m => m.weeks).length;
+  const tl = useTimeline({
+    scrollRef,
+    offset: isGantt ? leftWidth + 4 : 0,                       // the Gantt scroller also holds the left table
+    nCols: isGantt ? GANTT_TOTAL_COLS : weekCount,
+    perCol: isGantt ? 1 : 7,
+    k: isGantt ? 1 : 2,
+    start: isGantt ? ganttStart : gridStart(gridWeeks, ganttStart),
+    watch: `${effectiveCalendar}-${panel}`,
+  });
 
   return (
+    <DividerCtx.Provider value={{ onDragStart, hot: dividerHover || isDragging, setHover: setDividerHover }}>
     <div style={{ display: "flex", height: "var(--ips-vh, 100vh)", overflow: "hidden", background: "var(--palette-neutral-2)", cursor: isDragging ? "col-resize" : undefined }}>
       <Navbar activeId="booking" onSelect={onNavigate} avatarInitials={avatarInitials} />
 
@@ -1540,16 +1388,14 @@ export function BookingEngineScreen({
         {/* ── Row 4 (full width): Projects/Workforce | Today ← date range → | Custom — all one line ──
             White background, sitting right on top of the calendar container below (no grey gap). */}
         <div style={{ display: "flex", alignItems: "center", flexShrink: 0, padding: "4px 24px", background: "white" }}>
-          {/* Projects / Workforce tabs — active one gets neutral-1 bg */}
-          <div style={{ width: leftWidth, flexShrink: 0, display: "flex", alignItems: "center", gap: 4, paddingRight: 8, paddingLeft: 4 }}>
-            <button onClick={() => setPanel("projects")} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, height: 36, background: panel === "projects" ? "var(--palette-neutral-1)" : "none", border: "none", borderRadius: "var(--radius-md)", cursor: "pointer", fontFamily: "var(--font-family)", fontSize: 14, fontWeight: panel === "projects" ? 700 : 400, color: panel === "projects" ? "var(--palette-blue-0)" : "var(--palette-blue-2)" }}>
-              <Icon name="engagement" size={16} style={{ color: panel === "projects" ? "var(--palette-blue-0)" : "var(--palette-blue-2)" }} />
-              Projects
-            </button>
-            <button onClick={() => setPanel("workforce")} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, height: 36, background: panel === "workforce" ? "var(--palette-neutral-1)" : "none", border: "none", borderRadius: "var(--radius-md)", cursor: "pointer", fontFamily: "var(--font-family)", fontSize: 14, fontWeight: panel === "workforce" ? 700 : 400, color: panel === "workforce" ? "var(--palette-blue-0)" : "var(--palette-blue-2)" }}>
-              <Icon name="profiles" size={16} style={{ color: panel === "workforce" ? "var(--palette-blue-0)" : "var(--palette-blue-2)" }} />
-              Workforce
-            </button>
+          {/* Projects / Workforce tabs: the IPS Navigation (selected = neutral-1, bold), as wide as the left table */}
+          <div style={{ width: leftWidth, flexShrink: 0, boxSizing: "border-box", paddingRight: 8, paddingLeft: 4 }}>
+            <Navigation
+              orientation="horizontal" fillWidth
+              tabs={[{ id: "projects", label: "Projects", icon: "engagement" }, { id: "workforce", label: "Workforce", icon: "profiles" }]}
+              activeId={panel}
+              onChange={id => setPanel(id as "projects" | "workforce")}
+            />
           </div>
           {/* Today ← date range → — centred in the Gantt area | Custom flush right */}
           <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8 }}>
@@ -1557,13 +1403,13 @@ export function BookingEngineScreen({
             <Button kind="secondary" size="regular">Today</Button>
             {/* Date nav group — centred */}
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-              <Button kind="iconTertiary" size="regular" title="Previous"><Icon name="chevron-left" size={16} /></Button>
-              <span style={bodyBold}>{gantt.range}</span>
-              <Button kind="iconTertiary" size="regular" title="Next"><Icon name="chevron-right" size={16} /></Button>
+              <Button kind="iconTertiary" size="regular" title="Previous" onClick={() => tl.pageBy(-1)}><Icon name="chevron-left" size={16} /></Button>
+              <span style={bodyBold}>{tl.range}</span>
+              <Button kind="iconTertiary" size="regular" title="Next" onClick={() => tl.pageBy(1)}><Icon name="chevron-right" size={16} /></Button>
             </div>
             {/* Custom dropdown — right */}
             <span style={{ display: "inline-block", width: "max-content" }}>
-              <InputSelect value="Custom (28 days)" />
+              <InputSelect value={tl.custom} />
             </span>
           </div>
         </div>
@@ -1572,10 +1418,10 @@ export function BookingEngineScreen({
         <div style={{ flex: 1, display: "flex", overflow: "hidden", background: "white", borderTop: "1px solid var(--palette-neutral-0)" }}>
           {panel === "workforce" && effectiveCalendar === "grid" ? (
             /* ── Workforce Grid ── */
-            <WorkforceGridCalendar profiles={WORKFORCE} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expandedWf} />
+            <WorkforceGridCalendar profiles={WORKFORCE} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expandedWf} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
           ) : effectiveCalendar === "grid" ? (
             /* ── Projects Grid ── */
-            <GridCalendar engagements={engagements} view={view} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expanded} expandedRoles={expandedRoles} weeks={weeks} roleRow={roleRow} countLabel={countLabel} onCellChange={onCellChange} focusWeek={focusWeek} />
+            <GridCalendar engagements={engagements} view={view} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expanded} expandedRoles={expandedRoles} weeks={weeks} roleRow={roleRow} countLabel={countLabel} onCellChange={onCellChange} focusWeek={focusWeek} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
           ) : (
             /* ── Gantt calendar ── */
             <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -1583,18 +1429,18 @@ export function BookingEngineScreen({
               {/* Sticky header row */}
               <div style={{ display: "flex", flexShrink: 0, minHeight: HEADER_H, borderBottom: "1px solid var(--palette-neutral-0)", background: "white" }}>
                 <LeftHeader leftWidth={leftWidth} tbl={tbl} sort={<InputSelect value={panel === "workforce" ? "A-Z" : "Latest first"} />} count={panel === "workforce" ? "274 profiles" : (countLabel ?? "874 projects")} />
-                <div style={{ width: 4, flexShrink: 0, background: "var(--palette-neutral-0)" }} />
+                <ColDivider handle={false} />
                 {/* Header gantt area — overflow hidden, synced via scroll */}
                 <div id="gantt-hdr" style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-                  <GanttHeader colW={ganttFitW} weeks={gantt.weeks} from={ganttFrom ?? "2026-08-31"} />
+                  <GanttHeader colW={tl.ppd} mode={tl.mode} start={ganttStart} />
                 </div>
               </div>
 
               {/* Single shared scroll */}
               <div
-                ref={ganttScrollRef}
+                ref={scrollRef}
                 onScroll={e => {
-                  onGanttScroll();
+                  tl.updateThumb();
                   const hdr = document.getElementById("gantt-hdr");
                   if (hdr) hdr.scrollLeft = (e.target as HTMLDivElement).scrollLeft;
                 }}
@@ -1602,14 +1448,10 @@ export function BookingEngineScreen({
               >
                 {/* Left label column — fixed, no horizontal scroll */}
                 <LeftBody rows={flatRows} leftWidth={leftWidth} tbl={tbl} style={{ position: "sticky", left: 0, zIndex: 1, background: "white" }} />
-                <div onMouseDown={onDragStart} style={{ width: 4, flexShrink: 0, cursor: "col-resize", background: "var(--palette-neutral-0)", position: "sticky", left: leftWidth, zIndex: 1, userSelect: "none" }}>
-                  <div style={{ position: "sticky", top: "50%", transform: "translateY(-50%)" }}>
-                    <Divider orientation="vertical" type="draggable" />
-                  </div>
-                </div>
+                <ColDivider style={{ position: "sticky", left: leftWidth, zIndex: 1 }} />
                 <div style={{ flexShrink: 0 }}>
                   {flatRows.map(row => (
-                    <GanttRow key={row.key} height={row.height} pills={row.rightPills} colW={ganttFitW} rolePillText={rolePillText} />
+                    <GanttRow key={row.key} height={row.height} pills={row.rightPills} colW={tl.ppd} gridUnit={tl.hUnit} rolePillText={rolePillText} />
                   ))}
                 </div>
               </div>
@@ -1630,7 +1472,7 @@ export function BookingEngineScreen({
             <Pagination total={59} current={page} onChange={setPage} />
           </div>
           {/* Divider spacer */}
-          <div style={{ width: 4, flexShrink: 0, background: "var(--palette-neutral-0)" }} />
+          <ColDivider handle={false} />
           {/* Right section — interactive timeline minimap */}
           <div style={{ flex: 1, display: "flex", alignItems: "stretch", padding: "0 8px" }}>
             <div
@@ -1645,10 +1487,10 @@ export function BookingEngineScreen({
               </div>
               {/* Draggable thumb */}
               <div
-                onMouseDown={onThumbDrag}
+                onMouseDown={tl.thumbDrag}
                 style={{
                   position: "absolute", top: 2, bottom: 2,
-                  left: `${thumbLeft}%`, width: `${Math.min(100 - thumbLeft, getThumbWidth())}%`,
+                  left: `${tl.thumb.l}%`, width: `${tl.thumb.w}%`,
                   background: "var(--palette-neutral-1)",
                   border: "2px solid var(--palette-neutral-3)",
                   borderRadius: "var(--radius-sm)",
@@ -1656,18 +1498,18 @@ export function BookingEngineScreen({
                   cursor: "grab", userSelect: "none",
                 }}
               >
-                {/* Left handle — zoom out */}
+                {/* Left end: drag to resize the part in view from the left (the opposite end stays put) */}
                 <div
-                  onMouseDown={onLeftHandleDrag}
+                  onMouseDown={tl.handleDrag(-1)}
                   style={{ width: 14, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 3, cursor: "col-resize" }}
                 >
                   <div style={{ width: 2, height: "50%", background: "var(--palette-blue-2)", borderRadius: 1 }} />
                   <div style={{ width: 2, height: "50%", background: "var(--palette-blue-2)", borderRadius: 1 }} />
                 </div>
                 <div style={{ flex: 1 }} />
-                {/* Right handle — zoom in */}
+                {/* Right end: drag to resize the part in view from the right */}
                 <div
-                  onMouseDown={onRightHandleDrag}
+                  onMouseDown={tl.handleDrag(1)}
                   style={{ width: 14, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 3, cursor: "col-resize" }}
                 >
                   <div style={{ width: 2, height: "50%", background: "var(--palette-blue-2)", borderRadius: 1 }} />
@@ -1723,5 +1565,6 @@ export function BookingEngineScreen({
         return <OverbookingSidePanel open={!!data} onClose={() => setOverKey(null)} data={data} />;
       })()}
     </div>
+    </DividerCtx.Provider>
   );
 }
