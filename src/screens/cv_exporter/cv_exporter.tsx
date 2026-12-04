@@ -13,7 +13,8 @@
 //   Footer          Actions sticky-panel, by variant:
 //                   creating-version   Cancel | Save to new version, Export
 //                   exporting-version  Close | Save (split ButtonGroup: chevron opens "Save to new CV Version" above it), Export
-//                   multi-exporting    Cancel | split button "Export (3)" (chevron opens "Export current")
+//                   multi-exporting    Cancel | checkbox "Single file" (all the CVs in one exported file), split button "Export (3)" (chevron opens "Export current")
+//                      Its header has an "Avatar picture" switch (left of File type) that shows or hides the picture in the CV preview
 //
 // Variants: "creating-version" (one CV; no Version select: a "Fields source" select next to File type and Template picks what the new version starts from),
 // "exporting-version" (one CV, the
@@ -33,14 +34,18 @@ import { Header }          from "../../components/header/header";
 import { Navigation }      from "../../components/navigation/navigation";
 import { Alert }           from "../../components/alert/alert";
 import { Button }          from "../../components/button/button";
+import { Switch }          from "../../components/switch/switch";
+import { Checkbox }        from "../../components/checkbox/checkbox";
+import { Accordion }        from "../../components/accordion/accordion";
+import { RelabelCustomFieldsSidePanel } from "../../components/side_panel/relabel_custom_fields_side_panel";
 import { ButtonGroup }     from "../../components/button_group/button_group";
 import { Actions }         from "../../components/actions/actions";
 import { Divider }         from "../../components/divider/divider";
 import { Tooltip }         from "../../components/tooltip/tooltip";
 import { Icon }            from "../../components/icon/icon";
-import { Input, InputInline, InputSelect, InputTextarea } from "../../components/input/input";
+import { Input, InputInline, InputMultiselect, InputSelect, InputTextarea } from "../../components/input/input";
 import { LoadingIcon }    from "../../components/loading/loading";
-import { DropdownActions, DropdownSelection } from "../../components/dropdown/dropdown";
+import { DropdownActions, DropdownMultiSelection, DropdownSelection } from "../../components/dropdown/dropdown";
 import type { DropdownItem } from "../../components/dropdown/dropdown";
 import { PPBubble }        from "../../components/pp_bubble/pp_bubble";
 import { PPChatInput }     from "../../components/pp_chat_input/pp_chat_input";
@@ -64,7 +69,7 @@ import PFLogo   from "./assets/profinda-logo.svg";
 
 export type FieldKey =
   | "name" | "jobTitle" | "bio" | "email" | "phone" | "location" | "talentPool"
-  | "businessLine" | "department" | "costCentre" | "team" | "languages" | "skills" | "accreditations";
+  | "businessLine" | "department" | "costCentre" | "team" | "languages" | "industry" | "skills" | "accreditations";
 
 export type CV = Record<FieldKey, string>;
 
@@ -81,6 +86,7 @@ const FIELDS: { key: FieldKey; label: string; multiline?: boolean }[] = [
   { key: "costCentre",     label: "Cost Centre" },
   { key: "team",           label: "Team" },
   { key: "languages",      label: "Languages" },
+  { key: "industry",       label: "Industry knowledge" },
   { key: "skills",         label: "Skills" },
   { key: "accreditations", label: "Accreditations" },
 ];
@@ -98,6 +104,7 @@ export const ZARA: CV = {
   costCentre: "C01122",
   team: "Accounting",
   languages: "Dutch, English, Finnish, French",
+  industry: "Banking, Insurance",
   skills: "Payroll supervision, Invoicing and collections, Month-end reporting, Budgeting and forecasting, Expense reporting, Motivated professional, Communication skills, Data trend awareness",
   accreditations: "CPA, ACCA, CFA",
 };
@@ -117,6 +124,7 @@ export const JOHN: CV = {
   costCentre: "C01340",
   team: "Banking",
   languages: "English, German",
+  industry: "Banking, Asset management, Insurance",
   skills: "Programme management, Process design, Stakeholder management, Financial controls, Workshop facilitation",
   accreditations: "PMP, Prince2",
 };
@@ -134,9 +142,36 @@ export const MARY: CV = {
   costCentre: "C01207",
   team: "FP&A",
   languages: "English, Spanish",
+  industry: "Retail",
   skills: "Forecasting, Variance analysis, SQL, Dashboarding, Budgeting",
   accreditations: "CFA Level II",
 };
+
+// Edit fields: the fields in accordion groups. Positions can be hidden from the CV (eye); Template fields are set once for all the CVs and can be restored.
+export type GroupId = "profile" | "custom" | "contact" | "positions" | "template";
+const GROUPS: { id: GroupId; title: string; fields: FieldKey[]; hideable?: boolean }[] = [
+  { id: "profile",   title: "Profile fields",      fields: ["name", "jobTitle", "bio", "email"] },
+  { id: "custom",    title: "Custom fields",       fields: ["languages", "industry", "skills", "accreditations"] },
+  { id: "contact",   title: "Contact information", fields: ["phone", "location"] },
+  { id: "positions", title: "Positions",           fields: ["talentPool", "businessLine", "department", "costCentre", "team"], hideable: true },
+  { id: "template",  title: "Template fields",     fields: [] },
+];
+const GROUP_OF = Object.fromEntries(GROUPS.flatMap(g => g.fields.map(f => [f, g.id]))) as Record<FieldKey, GroupId>;
+
+// Custom fields hold a list of values (tags). Each value can be shown in the CV under another label (Relabel custom fields).
+const TAG_FIELDS: FieldKey[] = ["languages", "industry", "skills", "accreditations"];
+const TAG_OPTIONS: Partial<Record<FieldKey, string[]>> = {
+  languages: ["Arabic", "Dutch", "English", "Finnish", "French", "German", "Italian", "Polish", "Portuguese", "Spanish"],
+  industry: ["Asset management", "Banking", "Energy", "Healthcare", "Insurance", "Public sector", "Retail", "Technology"],
+  skills: ["Budgeting", "Budgeting and forecasting", "Communication skills", "Dashboarding", "Data trend awareness", "Expense reporting", "Financial controls", "Forecasting", "Invoicing and collections", "Month-end reporting", "Motivated professional", "Payroll supervision", "Process design", "Programme management", "SQL", "Stakeholder management", "Variance analysis", "Workshop facilitation"],
+  accreditations: ["ACCA", "CFA", "CFA Level II", "CIMA", "CPA", "PMP", "Prince2"],
+};
+const tagsOf = (v: string) => v.split(",").map(t => t.trim()).filter(Boolean);
+/** Display labels per custom field: field -> value -> label shown in the CV */
+export type TagLabels = Partial<Record<FieldKey, Record<string, string>>>;
+/** Set once for every CV of the export */
+export type TemplateFields = { docTitle: string; footer: string };
+const DEFAULT_TEMPLATE_FIELDS: TemplateFields = { docTitle: "Curriculum vitae", footer: "Confidential: prepared by ProFinda" };
 
 const FILE_TYPES  = [{ id: ".pdf", label: ".pdf" }, { id: ".docx", label: ".docx" }];
 // Each template shows the language it is written in as a second line (Dropdown subLabel)
@@ -235,41 +270,57 @@ const PP_STROKE: React.CSSProperties = {
 function PreviewRow({ label, children, highlight }: { label: string; children: React.ReactNode; highlight?: boolean }) {
   return (
     <div style={{ display: "flex", gap: 10, padding: highlight ? 6 : 8, flex: 1, minWidth: 0, ...(highlight ? PP_STROKE : null) }}>
-      <span style={{ ...body, width: 93, flexShrink: 0, lineHeight: "32px" }}>{label}</span>
+      <span style={{ ...body, width: 93, flexShrink: 0, lineHeight: "16px", padding: "8px 0" }}>{label}</span>
       <span style={{ ...bodyBold, minWidth: 0, overflowWrap: "anywhere", padding: "5.5px 0" }}>{children}</span>
     </div>
   );
 }
 
-function PreviewPair({ left, right, cv, highlight }: { left: [string, FieldKey]; right: [string, FieldKey]; cv: CV; highlight?: FieldKey[] }) {
+function PreviewPair({ left, right, cv, highlight }: { left: [string, FieldKey]; right?: [string, FieldKey]; cv: CV; highlight?: FieldKey[] }) {
   return (
     <div style={{ display: "flex", gap: 8, padding: "0 4px" }}>
       <PreviewRow label={left[0]} highlight={highlight?.includes(left[1])}>{cv[left[1]]}</PreviewRow>
-      <PreviewRow label={right[0]} highlight={highlight?.includes(right[1])}>{cv[right[1]]}</PreviewRow>
+      {right ? <PreviewRow label={right[0]} highlight={highlight?.includes(right[1])}>{cv[right[1]]}</PreviewRow> : <div style={{ flex: 1 }} />}
     </div>
   );
 }
 
-/** `highlight` = fields drawn with the ProPilot gradient stroke (suggestion preview). */
-export function CVPreview({ cv, highlight }: { cv: CV; highlight?: FieldKey[] }) {
+const SMALL_FIELDS: [string, FieldKey][] = [
+  ["Email", "email"], ["Phone", "phone"], ["Location", "location"], ["Talent Pool", "talentPool"],
+  ["Business Line", "businessLine"], ["Department", "department"], ["Cost Centre", "costCentre"], ["Team", "team"],
+];
+const CUSTOM_ROWS: [string, FieldKey][] = [["Languages", "languages"], ["Industry knowledge", "industry"], ["Skills", "skills"], ["Accreditations", "accreditations"]];
+
+/**
+ * `highlight` = fields drawn with the ProPilot gradient stroke (suggestion preview). `showAvatar` = the picture at the top left (default true; off keeps its space empty).
+ * `hiddenGroups` = Edit fields groups left out of the CV; `labels` = display labels of custom field values; `template` = the Template fields (title above the name, footer under the CV).
+ */
+export function CVPreview({ cv, highlight, showAvatar = true, hiddenGroups = [], labels = {}, template }: {
+  cv: CV; highlight?: FieldKey[]; showAvatar?: boolean; hiddenGroups?: GroupId[]; labels?: TagLabels; template?: TemplateFields;
+}) {
+  const shown = (k: FieldKey) => !hiddenGroups.includes(GROUP_OF[k]);
+  const small = SMALL_FIELDS.filter(([, k]) => shown(k));
+  const pairs = Array.from({ length: Math.ceil(small.length / 2) }, (_, i) => small.slice(i * 2, i * 2 + 2));
+  const custom = (k: FieldKey) => tagsOf(cv[k]).map(t => labels[k]?.[t] ?? t).join(", ");
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       <Tile tileStyle="default" padding="panel" style={{ display: "flex", flexDirection: "column", gap: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 20px 8px 8px" }}>
-          <img src={cvPhoto} alt={cv.name} width={100} height={100} style={{ borderRadius: "50%", objectFit: "cover" }} />
+          {showAvatar
+            ? <img src={cvPhoto} alt={cv.name} width={100} height={100} style={{ borderRadius: "50%", objectFit: "cover" }} />
+            : <div style={{ width: 100, height: 100 }} />}
           <PFLogo width={250} height={66} style={{ margin: "-4px 0" }} />
         </div>
+        {template?.docTitle && <div style={{ ...bodyBold, fontSize: 20, lineHeight: "125%", padding: "0 8px 8px" }}>{template.docTitle}</div>}
         <PreviewRow label="Name" highlight={highlight?.includes("name")}>{cv.name}</PreviewRow>
         <PreviewRow label="Job title" highlight={highlight?.includes("jobTitle")}>{cv.jobTitle}</PreviewRow>
         <PreviewRow label="Bio" highlight={highlight?.includes("bio")}>{cv.bio}</PreviewRow>
-        <PreviewPair cv={cv} highlight={highlight} left={["Email", "email"]}               right={["Phone", "phone"]} />
-        <PreviewPair cv={cv} highlight={highlight} left={["Location", "location"]}         right={["Talent Pool", "talentPool"]} />
-        <PreviewPair cv={cv} highlight={highlight} left={["Business Line", "businessLine"]} right={["Department", "department"]} />
-        <PreviewPair cv={cv} highlight={highlight} left={["Cost Centre", "costCentre"]}    right={["Team", "team"]} />
+        {pairs.map(([l, r]) => <PreviewPair key={l[1]} cv={cv} highlight={highlight} left={l} right={r} />)}
       </Tile>
-      <PreviewRow label="Languages" highlight={highlight?.includes("languages")}>{cv.languages}</PreviewRow>
-      <PreviewRow label="Skills" highlight={highlight?.includes("skills")}>{cv.skills}</PreviewRow>
-      <PreviewRow label="Accreditations" highlight={highlight?.includes("accreditations")}>{cv.accreditations}</PreviewRow>
+      {CUSTOM_ROWS.filter(([, k]) => shown(k)).map(([label, k]) => (
+        <PreviewRow key={k} label={label} highlight={highlight?.includes(k)}>{custom(k)}</PreviewRow>
+      ))}
+      {template?.footer && <div style={{ ...body, fontSize: 12, color: "var(--palette-blue-2)", padding: "16px 8px 0" }}>{template.footer}</div>}
     </div>
   );
 }
@@ -422,7 +473,15 @@ function TranslateTile({ count }: { count: number }) {
           <span style={{ ...bodyBold, lineHeight: "32px" }}>{state.language}</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-          {note("check", "var(--palette-green-0)", "Review translation before export")}
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minHeight: 18 }}>
+            <Icon name="check" size={16} style={{ color: "var(--palette-green-0)", flexShrink: 0 }} />
+            <span style={labelText}>Review before exporting</span>
+            <Tooltip content="Translations have been provided by AI" placement="down-center" maxWidth={280} portal>
+              <span tabIndex={0} role="img" aria-label="Translations have been provided by AI" style={{ display: "inline-flex", color: "var(--palette-blue-0)", cursor: "default" }}>
+                <Icon name="info" size={16} />
+              </span>
+            </Tooltip>
+          </div>
           <div style={{ display: "flex", alignItems: "center", height: 32 }}>
             <Button kind="link" size="regular" onClick={() => setState({ status: "idle" })}>
               <Icon name="history" size={16} />Reset
@@ -464,10 +523,48 @@ function TranslateTile({ count }: { count: number }) {
   );
 }
 
+/** A custom field: its values as tags in a multiselect (chevron opens the list with search), "Name (3)" and a pencil that opens Relabel custom fields. */
+function CustomTags({ label, value, options, labels, onChange, onEditLabels }: {
+  label: string; value: string; options: string[]; labels: Record<string, string>;
+  onChange: (v: string) => void; onEditLabels: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const tags = tagsOf(value);
+  const items: DropdownItem[] = [...new Set([...options, ...tags])].sort((a, b) => a.localeCompare(b)).map(t => ({ id: t, label: t }));
+  return (
+    <Tile tileStyle="default" padding="content" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <span style={{ ...bodyBold, lineHeight: "115%" }}>{label} ({tags.length})</span>
+        <Button kind="iconTertiary" size="small" title={`Relabel ${label}`} onClick={onEditLabels}><Icon name="edit" size={16} /></Button>
+      </div>
+      <div style={{ position: "relative" }}>
+        <div onClick={e => { if (!(e.target as HTMLElement).closest("button")) setOpen(o => !o); }} style={{ cursor: "pointer" }}>
+          <InputMultiselect
+            tags={tags.map(t => ({ id: t, label: labels[t] ?? t }))}
+            onRemoveTag={id => onChange(tags.filter(t => t !== id).join(", "))}
+            showChevron
+          />
+        </div>
+        {open && (
+          <>
+            <div style={{ position: "fixed", inset: 0, zIndex: 20 }} onClick={() => setOpen(false)} />
+            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 21, marginTop: 4 }}>
+              <DropdownMultiSelection items={items} selectedIds={tags} onSelectionChange={ids => onChange(ids.join(", "))} />
+            </div>
+          </>
+        )}
+      </div>
+    </Tile>
+  );
+}
+
 function LeftModule({
   cv, onChange, count, mode, onModeChange, items, onSend, onApply, onDismissSuggestion, onPreview,
-  changes, onUseChange, onDismissChange,
+  changes, onUseChange, onDismissChange, multi, hiddenGroups, onToggleGroup, template, onTemplate, onResetTemplate, labels, onEditLabels,
 }: {
+  multi: boolean; hiddenGroups: GroupId[]; onToggleGroup: (id: GroupId) => void;
+  template: TemplateFields; onTemplate: (t: TemplateFields) => void; onResetTemplate: () => void;
+  labels: TagLabels; onEditLabels: (field: FieldKey) => void;
   cv: CV; onChange: (k: FieldKey, v: string) => void; count: number; mode: Mode; onModeChange: (m: Mode) => void;
   changes: ReviewChange[]; onUseChange: (id: string, scope: ReviewScope) => void; onDismissChange: (id: string, scope: ReviewScope) => void;
   items: ChatItem[]; onSend: (text: string) => void; onApply: (id: number) => void; onDismissSuggestion: (id: number) => void;
@@ -485,19 +582,47 @@ function LeftModule({
         </div>
 
         {mode === "edit" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", flex: 1, minHeight: 0, padding: "0 8px 24px" }}>
-            {FIELDS.map(f => {
-              const input = f.multiline
-                ? <InputTextarea label={f.label} rows={7} value={cv[f.key]} onChange={e => onChange(f.key, e.target.value)} />
-                : <Input label={f.label} value={cv[f.key]} onChange={e => onChange(f.key, e.target.value)} />;
-              const fieldChange = changes.find((c): c is Extract<ReviewChange, { kind: "field" }> => c.kind === "field" && c.field === f.key);
-              const skillChange = f.key === "skills" ? changes.find((c): c is Extract<ReviewChange, { kind: "skill" }> => c.kind === "skill") : undefined;
+          <div style={{ display: "flex", flexDirection: "column", overflowY: "auto", flex: 1, minHeight: 0, padding: "0 8px 24px" }}>
+            {GROUPS.map((g, gi) => {
+              const hidden = hiddenGroups.includes(g.id);
+              const actions = g.hideable ? (
+                <Button kind="iconTertiary" size="small" title={hidden ? "Show in CV" : "Hide in CV"} onClick={() => onToggleGroup(g.id)}>
+                  <Icon name={hidden ? "hidden" : "shown"} size={16} />
+                </Button>
+              ) : g.id === "template" ? (
+                <Button kind="iconTertiary" size="small" title="Restore template fields" onClick={onResetTemplate}><Icon name="history" size={16} /></Button>
+              ) : undefined;
               return (
-                <Fragment key={f.key}>
-                  {fieldChange
-                    ? <ReviewField change={fieldChange} onUse={sc => onUseChange(fieldChange.id, sc)} onDismiss={sc => onDismissChange(fieldChange.id, sc)}>{input}</ReviewField>
-                    : input}
-                  {skillChange && <ReviewSkill change={skillChange} onUse={sc => onUseChange(skillChange.id, sc)} onDismiss={sc => onDismissChange(skillChange.id, sc)} />}
+                <Fragment key={g.id}>
+                  {gi > 0 && <Divider orientation="horizontal" style={{ margin: "8px 0" }} />}
+                  <Accordion title={g.title} size="heading5" defaultExpanded={g.id === "profile"} actions={actions}
+                    subtitle={g.id === "template" && multi ? "Applied to all selected profiles" : undefined}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                      {g.id === "template" ? (
+                        <>
+                          <Input label="Document title" value={template.docTitle} onChange={e => onTemplate({ ...template, docTitle: e.target.value })} />
+                          <Input label="Footer" value={template.footer} onChange={e => onTemplate({ ...template, footer: e.target.value })} />
+                        </>
+                      ) : g.fields.map(key => {
+                        const f = FIELDS.find(x => x.key === key)!;
+                        const control = TAG_FIELDS.includes(key)
+                          ? <CustomTags label={f.label} value={cv[key]} options={TAG_OPTIONS[key] ?? []} labels={labels[key] ?? {}} onChange={v => onChange(key, v)} onEditLabels={() => onEditLabels(key)} />
+                          : f.multiline
+                            ? <InputTextarea label={f.label} rows={7} value={cv[key]} onChange={e => onChange(key, e.target.value)} />
+                            : <Input label={f.label} value={cv[key]} onChange={e => onChange(key, e.target.value)} />;
+                        const fieldChange = changes.find((c): c is Extract<ReviewChange, { kind: "field" }> => c.kind === "field" && c.field === key);
+                        const skillChange = key === "skills" ? changes.find((c): c is Extract<ReviewChange, { kind: "skill" }> => c.kind === "skill") : undefined;
+                        return (
+                          <Fragment key={key}>
+                            {fieldChange
+                              ? <ReviewField change={fieldChange} onUse={sc => onUseChange(fieldChange.id, sc)} onDismiss={sc => onDismissChange(fieldChange.id, sc)}>{control}</ReviewField>
+                              : control}
+                            {skillChange && <ReviewSkill change={skillChange} onUse={sc => onUseChange(skillChange.id, sc)} onDismiss={sc => onDismissChange(skillChange.id, sc)} />}
+                          </Fragment>
+                        );
+                      })}
+                    </div>
+                  </Accordion>
                 </Fragment>
               );
             })}
@@ -591,6 +716,14 @@ export function CVExporterScreen({
   const [source, setSource] = useState(dataSources[0]?.id ?? "");
   const sourceLabel = dataSources.find(d => d.id === source)?.label ?? source;
   const [createOpen, setCreateOpen] = useState(false);
+  // Multi exporting: show or hide the picture in the CV preview; "Single file" puts all the CVs in one exported file
+  const [showAvatar, setShowAvatar] = useState(true);
+  const [singleFile, setSingleFile] = useState(false);
+  // Edit fields: groups hidden from the CV, display labels of custom field values, Template fields (the same for every CV), Relabel panel
+  const [hiddenGroups, setHiddenGroups] = useState<GroupId[]>([]);
+  const [labels, setLabels] = useState<TagLabels>({});
+  const [tplFields, setTplFields] = useState<TemplateFields>(DEFAULT_TEMPLATE_FIELDS);
+  const [relabel, setRelabel] = useState<FieldKey | null>(null);
 
   useEffect(() => { setMode(initialMode); }, [initialMode]);
 
@@ -687,6 +820,7 @@ export function CVExporterScreen({
               subtitle={names}
               rightContent={
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                  {multi && <Switch layout="horizontal-left" label="Avatar picture" showLabel checked={showAvatar} onChange={setShowAvatar} />}
                   {kind === "exporting-version" && versionControl("up-right")}
                   {creating && (
                     <SelectMenu items={dataSources} selectedId={source} align="right" menuWidth={300}
@@ -725,7 +859,10 @@ export function CVExporterScreen({
           <div style={{ display: "flex", gap: 16, padding: "16px 24px 0", flex: 1, minHeight: 0, overflow: "hidden", alignItems: "flex-start" }}>
             <LeftModule cv={cv} onChange={edit} count={cvs.length} mode={mode} onModeChange={setMode}
               items={items} onSend={send} onApply={apply} onDismissSuggestion={dismissSuggestion} onPreview={setPreviewing}
-              changes={changes} onUseChange={useChange} onDismissChange={(id, sc) => review?.onDismiss(id, sc)} />
+              changes={changes} onUseChange={useChange} onDismissChange={(id, sc) => review?.onDismiss(id, sc)}
+              multi={multi} hiddenGroups={hiddenGroups} onToggleGroup={id => setHiddenGroups(h => (h.includes(id) ? h.filter(x => x !== id) : [...h, id]))}
+              template={tplFields} onTemplate={setTplFields} onResetTemplate={() => setTplFields(DEFAULT_TEMPLATE_FIELDS)}
+              labels={labels} onEditLabels={setRelabel} />
 
             {/* CV preview card */}
             <Tile
@@ -760,7 +897,8 @@ export function CVExporterScreen({
                 </>
               )}
               <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 8px 24px" }}>
-                <CVPreview cv={preview ? { ...cv, ...preview.fields } : cv} highlight={preview ? INDUSTRY_FIELDS : undefined} />
+                <CVPreview cv={preview ? { ...cv, ...preview.fields } : cv} highlight={preview ? INDUSTRY_FIELDS : undefined} showAvatar={showAvatar}
+                  hiddenGroups={hiddenGroups} labels={labels} template={tplFields} />
               </div>
             </Tile>
           </div>
@@ -772,7 +910,10 @@ export function CVExporterScreen({
             rightActions={creating ? [{ label: "Save to new version", variant: "secondary", onClick: () => setCreateOpen(true) }, { label: "Export", variant: "primary" }] : []}
             rightContent={
               multi ? (
-                <SplitButton label={`Export (${cvs.length})`} variant="primary" items={[{ id: "export-current", label: "Export current" }]} />
+                <>
+                  <Checkbox label="Single file" checked={singleFile} onChange={setSingleFile} />
+                  <SplitButton label={`Export (${cvs.length})`} variant="primary" items={[{ id: "export-current", label: "Export current" }]} />
+                </>
               ) : !creating ? (
                 <>
                   <SplitButton label="Save" variant="secondary" items={[{ id: "save-new-version", label: "Save to new CV Version" }]} onSelect={() => setCreateOpen(true)} />
@@ -783,6 +924,15 @@ export function CVExporterScreen({
           />
         </div>
       </Page>
+
+      {/* Relabel custom fields: the labels a custom field's values show in the CV */}
+      <RelabelCustomFieldsSidePanel
+        open={relabel !== null} onClose={() => setRelabel(null)}
+        fieldLabel={FIELDS.find(f => f.key === relabel)?.label ?? ""}
+        items={relabel ? tagsOf(cv[relabel]).map(t => ({ id: t, label: t })) : []}
+        labels={relabel ? labels[relabel] : undefined}
+        onApply={l => relabel && setLabels(prev => ({ ...prev, [relabel]: l }))}
+      />
 
       {/* The name of the new version is asked at the end of the process, once Save (or "Save to new CV Version") is hit */}
       <CreateVersionModal open={createOpen} onClose={() => setCreateOpen(false)} onCreate={info => { setCreateOpen(false); onCreateVersion?.(info); }} />

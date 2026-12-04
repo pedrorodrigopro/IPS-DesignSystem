@@ -21,6 +21,13 @@ const LabelClear = ({ label, onClear }: { label: string; onClear: () => void }) 
   </button>
 );
 
+// Small "restore" action at the right end of the label row (undo an edit: back to the original value)
+const LabelRestore = ({ label, onRestore }: { label: string; onRestore: () => void }) => (
+  <button type="button" className={css.labelClear} aria-label={`Restore ${label}`} title="Restore" onClick={onRestore}>
+    <Icon name="history" size={16} />
+  </button>
+);
+
 // ── Mandatory icon ────────────────────────────────────────────────────────────
 // From Figma node 12016:234944 — mandatory icon (asterisk star), fill --palette-red-0
 
@@ -46,6 +53,8 @@ export type InputProps = {
   rightIcon?: IconName;
   /** When set, shows a "clear filter" icon at the right end of the label row and calls this on click. Requires `label`; hidden when the field is disabled or read-only. */
   onClear?: () => void;
+  /** When set, shows a "restore" (history) icon at the right end of the label row (use it while the value differs from its original) and calls this on click. Requires `label`; hidden when the field is disabled or read-only. */
+  onRestore?: () => void;
   onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void;
   onBlur?: (e: React.FocusEvent<HTMLInputElement>) => void;
@@ -65,6 +74,7 @@ export const Input = ({
   mandatory = false,
   rightIcon,
   onClear,
+  onRestore,
   onChange,
   onFocus,
   onBlur,
@@ -78,6 +88,7 @@ export const Input = ({
         <label className={css.label} htmlFor={id}>{label}</label>
         {mandatory && <MandatoryIcon />}
         {onClear && !disabled && !readOnly && <LabelClear label={label} onClear={onClear} />}
+        {onRestore && !disabled && !readOnly && <LabelRestore label={label} onRestore={onRestore} />}
       </div>
     )}
     <div className={classNames(css.inputBox, css[state], { [css.readOnly]: readOnly })}>
