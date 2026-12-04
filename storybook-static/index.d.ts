@@ -5,13 +5,17 @@ import { ReactNode } from 'react';
 import { RefAttributes } from 'react';
 import { SVGProps } from 'react';
 
-export declare const Accordion: ({ title, size, children, defaultExpanded, className, }: AccordionProps) => JSX.Element;
+export declare const Accordion: ({ title, size, children, defaultExpanded, subtitle, actions, className, }: AccordionProps) => JSX.Element;
 
 export declare type AccordionProps = {
     title: string;
     size?: AccordionSize;
     children?: ReactNode;
     defaultExpanded?: boolean;
+    /** Muted second line under the title */
+    subtitle?: string;
+    /** Icon buttons at the right end of the header (e.g. show / hide, restore). They sit next to the toggle, not inside it. */
+    actions?: ReactNode;
     className?: string;
 };
 
@@ -743,7 +747,7 @@ export declare type IconProps = SVGProps<SVGSVGElement> & {
 
 export declare type IconSize = 14 | 16 | 20 | 24 | 32;
 
-export declare const Input: ({ label, value, placeholder, message, state, readOnly, disabled, mandatory, rightIcon, onClear, onChange, onFocus, onBlur, className, id, type, }: InputProps) => JSX.Element;
+export declare const Input: ({ label, value, placeholder, message, state, readOnly, disabled, mandatory, rightIcon, onClear, onRestore, onChange, onFocus, onBlur, className, id, type, }: InputProps) => JSX.Element;
 
 export declare const InputBookingCategory: ({ label, selectedLabel, selectedColor, mandatory, onClick, className, }: InputBookingCategoryProps) => JSX.Element;
 
@@ -800,6 +804,8 @@ export declare type InputProps = {
     rightIcon?: IconName;
     /** When set, shows a "clear filter" icon at the right end of the label row and calls this on click. Requires `label`; hidden when the field is disabled or read-only. */
     onClear?: () => void;
+    /** When set, shows a "restore" (history) icon at the right end of the label row (use it while the value differs from its original) and calls this on click. Requires `label`; hidden when the field is disabled or read-only. */
+    onRestore?: () => void;
     onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void;
     onBlur?: (e: React.FocusEvent<HTMLInputElement>) => void;
@@ -1589,6 +1595,26 @@ export declare type RadioProps = {
     onChange?: (value: string) => void;
     className?: string;
     id?: string;
+};
+
+export declare function RelabelCustomFieldsSidePanel({ open, onClose, fieldLabel, items, labels, onApply }: RelabelCustomFieldsSidePanelProps): default_2.JSX.Element;
+
+export declare type RelabelCustomFieldsSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    /** The field whose values are relabelled (second line of the header) */
+    fieldLabel: string;
+    /** The values of the field, in order. `label` is the original name. */
+    items: RelabelItem[];
+    /** Labels applied so far: item id -> "Display as" (items without an entry show their original name) */
+    labels?: Record<string, string>;
+    /** Apply was clicked: the labels that differ from the original names (item id -> label) */
+    onApply: (labels: Record<string, string>) => void;
+};
+
+export declare type RelabelItem = {
+    id: string;
+    label: string;
 };
 
 export declare type ReportStatusType = "ready" | "no-data" | "failed" | "pending" | "in-progress";
