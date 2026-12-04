@@ -19,6 +19,10 @@ import { Tooltip } from "../../components/tooltip/tooltip";
 export const ROW_H = 60;
 export const INLINE_LINE_H = 16;
 export const COL_W = 150;
+/** Narrowest / widest a table column (or the title) can be dragged to */
+export const COL_MIN = 80;
+export const COL_MAX = 480;
+export const TITLE_DRAG_MIN = 160;
 export const TITLE_MIN = 260;
 export const MENU_W = 44;
 export const MAX_AUTO_LEFT = 760;
@@ -127,7 +131,10 @@ export function tabsToConfig(tabs: BETab[]): TableFieldsConfig {
 
 export const hasTableColumns = (cfg: TableFieldsConfig) => TAB_ORDER.some(k => cfg[k].table.length > 0);
 export const columnCount = (cfg: TableFieldsConfig) => Math.max(0, ...TAB_ORDER.map(k => cfg[k].table.length));
-export const tableWidth = (cfg: TableFieldsConfig) => TITLE_MIN + columnCount(cfg) * COL_W + MENU_W;
+/** Width of the table columns: the dragged width, else COL_W */
+export const colWidthAt = (widths: number[] | undefined, i: number) => widths?.[i] ?? COL_W;
+export const tableWidth = (cfg: TableFieldsConfig, widths?: number[], titleWidth?: number) =>
+  (titleWidth ?? TITLE_MIN) + Array.from({ length: columnCount(cfg) }, (_, i) => colWidthAt(widths, i)).reduce((a, b) => a + b, 0) + MENU_W;
 
 // ── Sample values ─────────────────────────────────────────────────────────────
 // Entries can bring their own `fields`; whatever is missing gets a deterministic sample value (the same row always shows the same).
@@ -261,7 +268,28 @@ export type TableLayout = {
   scrollX: number;
   onScrollX: (x: number) => void;
   onOpenProperties: () => void;
+  /** Widths of the table columns after dragging (missing = COL_W) */
+  colWidths?: number[];
+  /** Width of the title cell after dragging; unset = it takes whatever room the columns leave */
+  titleWidth?: number;
+  /**
+   * The vertical divider at the right edge of a header cell: 0 = the title, i + 1 = table column i.
+   * Hovering or dragging it turns that line blue over the header and every row.
+   */
+  hotDivider?: number | null;
+  onHotDivider?: (divider: number | null) => void;
+  /** Mouse down on a header divider: the host drags it (`startWidth` is the cell's current width) */
+  onResizeStart?: (divider: number, e: React.MouseEvent, startWidth: number) => void;
 };
+
+const LINE = "var(--palette-neutral-0)";
+const LINE_HOT = "var(--palette-primary-0)";
+/** The right edge of a cell (title = 0, column i = i + 1): neutral, blue while the divider is hovered / dragged */
+const edgeStyle = (tbl: TableLayout, divider: number): React.CSSProperties => ({
+  borderRight: `1px solid ${tbl.hotDivider === divider ? LINE_HOT : LINE}`,
+  boxShadow: tbl.hotDivider === divider ? `inset -1px 0 0 ${LINE_HOT}` : undefined,
+  transition: "border-color 0.15s ease",
+});
 
 // label-unselected text token: 12px / 400 / 115%, blue-2
 const nestedLabelCss: React.CSSProperties = { fontFamily: "var(--font-family)", fontSize: 12, fontWeight: 400, color: "var(--palette-blue-2)", lineHeight: "115%", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis" };
@@ -288,14 +316,30 @@ function MenuCell({ bg, shadow, children }: { bg: string; shadow: boolean; child
   );
 }
 
+/** Drag handle on the right edge of a header cell: the IPS draggable divider behaviour (resize cursor, blue line) */
+function ResizeHandle({ divider, tbl }: { divider: number; tbl: TableLayout }) {
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      title="Drag to resize"
+      data-col-divider={divider}
+      onMouseDown={e => tbl.onResizeStart?.(divider, e, (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().width)}
+      onMouseEnter={() => tbl.onHotDivider?.(divider)}
+      onMouseLeave={() => tbl.onHotDivider?.(null)}
+      style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 8, cursor: "col-resize", zIndex: 2 }}
+    />
+  );
+}
+
 /** One row of the left table: title cell | table columns | sticky menu */
 export function LeftRow({ row, leftWidth, tbl }: { row: LeftRowData; leftWidth: number; tbl: TableLayout }) {
   const cols = columnCount(tbl.cfg);
-  const width = Math.max(leftWidth, tableWidth(tbl.cfg));
+  const width = Math.max(leftWidth, tableWidth(tbl.cfg, tbl.colWidths, tbl.titleWidth));
   const bg = row.bg ?? "white";
   return (
     <div style={{ display: "flex", width, height: row.height, boxSizing: "border-box", borderBottom: "1px solid var(--palette-neutral-0)", background: bg }}>
-      <div style={{ flex: 1, minWidth: TITLE_MIN - MENU_W, display: "flex", alignItems: "flex-start", paddingLeft: row.indent ?? 4, paddingRight: 8, overflow: "hidden" }}>
+      <div style={{ flex: tbl.titleWidth ? "0 0 auto" : 1, width: tbl.titleWidth, minWidth: tbl.titleWidth ?? TITLE_MIN - MENU_W, boxSizing: "border-box", display: "flex", alignItems: "flex-start", paddingLeft: row.indent ?? 4, paddingRight: 8, overflow: "hidden", ...(cols > 0 ? edgeStyle(tbl, 0) : {}) }}>
         {row.leftContent}
       </div>
       {Array.from({ length: cols }).map((_, i) => {
@@ -305,7 +349,7 @@ export function LeftRow({ row, leftWidth, tbl }: { row: LeftRowData; leftWidth: 
             key={i}
             data-table-cell
             title={v ? `${v.label}: ${v.value}` : undefined}
-            style={{ width: COL_W, flexShrink: 0, boxSizing: "border-box", borderLeft: "1px solid var(--palette-neutral-0)", padding: "8px 8px 0", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", ...cellText[row.kind] }}
+            style={{ width: colWidthAt(tbl.colWidths, i), flexShrink: 0, boxSizing: "border-box", padding: "8px 8px 0", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", ...edgeStyle(tbl, i + 1), ...cellText[row.kind] }}
           >
             {v?.value}
             {/* Nested levels: the field's label right below the value (label-unselected, blue-2) */}
@@ -366,7 +410,7 @@ export function LeftHeader({
   useEffect(() => { if (scroller.current) scroller.current.scrollLeft = tbl.scrollX; }, [tbl.scrollX]);
 
   const cols = columnCount(tbl.cfg);
-  const width = Math.max(leftWidth, tableWidth(tbl.cfg));
+  const width = Math.max(leftWidth, tableWidth(tbl.cfg, tbl.colWidths, tbl.titleWidth));
   return (
     <div data-left-header style={{ width: leftWidth, flexShrink: 0, display: "flex", flexDirection: "column" }}>
       <div style={{ flex: 1, minHeight: 40, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "0 8px" }}>
@@ -379,10 +423,14 @@ export function LeftHeader({
       {hasTableColumns(tbl.cfg) && (
         <div ref={scroller} data-left-titles style={{ height: TITLES_H, flexShrink: 0, overflow: "hidden", display: "flex", borderTop: "1px solid var(--palette-neutral-0)", boxSizing: "border-box" }}>
           <div style={{ display: "flex", width, flexShrink: 0 }}>
-            <div style={{ flex: 1, minWidth: TITLE_MIN - MENU_W, display: "flex", alignItems: "center", padding: "0 8px", ...titleCss, whiteSpace: "nowrap" }}>{tbl.titleLabel}</div>
+            <div data-col-title style={{ position: "relative", flex: tbl.titleWidth ? "0 0 auto" : 1, width: tbl.titleWidth, minWidth: tbl.titleWidth ?? TITLE_MIN - MENU_W, boxSizing: "border-box", display: "flex", alignItems: "center", padding: "0 8px", ...titleCss, whiteSpace: "nowrap", ...edgeStyle(tbl, 0) }}>
+              {tbl.titleLabel}
+              <ResizeHandle divider={0} tbl={tbl} />
+            </div>
             {Array.from({ length: cols }).map((_, i) => (
-              <div key={i} style={{ width: COL_W, flexShrink: 0, boxSizing: "border-box", borderLeft: "1px solid var(--palette-neutral-0)", padding: "0 8px", display: "flex", alignItems: "center", ...titleCss, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {tbl.headers[i] ?? ""}
+              <div key={i} data-col-title style={{ position: "relative", width: colWidthAt(tbl.colWidths, i), flexShrink: 0, boxSizing: "border-box", padding: "0 8px", display: "flex", alignItems: "center", ...titleCss, whiteSpace: "nowrap", ...edgeStyle(tbl, i + 1) }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{tbl.headers[i] ?? ""}</span>
+                <ResizeHandle divider={i + 1} tbl={tbl} />
               </div>
             ))}
             <div style={{ position: "sticky", right: 0, zIndex: 2, width: MENU_W, flexShrink: 0, background: "white", boxShadow: "-8px 0 8px -4px rgba(27,72,195,0.18)" }} />

@@ -9,3 +9,6 @@ export * from "./notifications_side_panel";
 export * from "./smart_allocate_side_panel";
 export * from "./suggest_side_panel";
 export * from "./booking_engine_preferences_side_panel";
+// Named exports only: the panel's helper types (TableColumn, BETab …) would clash with other components' names
+export { TablePropertiesSidePanel } from "./table_properties_side_panel";
+export type { TablePropertiesSidePanelProps, TablePropertiesSidePanelData } from "./table_properties_side_panel";

@@ -52,7 +52,7 @@ import { TablePropertiesSidePanel } from "../../components/side_panel/table_prop
 import { BookingEnginePreferencesSidePanel, DEFAULT_BOOKING_ENGINE_PREFERENCES } from "../../components/side_panel/booking_engine_preferences_side_panel";
 import type { BookingEnginePreferences } from "../../components/side_panel/booking_engine_preferences_side_panel";
 import {
-  MAX_AUTO_LEFT, NO_TABLE_FIELDS, ROW_H, HEADER_H, TITLE_LABEL, FIELD_CATALOG,
+  COL_MAX, COL_MIN, COL_W, MAX_AUTO_LEFT, NO_TABLE_FIELDS, TITLE_DRAG_MIN, ROW_H, HEADER_H, TITLE_LABEL, FIELD_CATALOG,
   InlineLine, LeftBody, LeftHeader, configToTabs, engagementValues, hasTableColumns, pickFields, profileValues, roleValues, rowHeight, tableWidth, tabsToConfig,
 } from "./table_fields";
 import type { LeftRowData, RowKind, TableFieldsConfig, TableLayout } from "./table_fields";
@@ -1248,6 +1248,11 @@ export function BookingEngineScreen({
   const [prefsOpen,  setPrefsOpen]          = useState(false);
   const [prefs,      setPrefs]              = useState<BookingEnginePreferences>(initialPreferences ?? DEFAULT_BOOKING_ENGINE_PREFERENCES);
   const [leftScroll, setLeftScroll]         = useState(0);
+  // Table columns: widths after dragging a header divider (title: 0, column i: i + 1); the divider under the mouse turns blue
+  const [colWidths,  setColWidths]          = useState<number[]>([]);
+  const [titleWidth, setTitleWidth]         = useState<number | undefined>(undefined);
+  const [hotDivider, setHotDivider]         = useState<number | null>(null);
+  const [resizing,   setResizing]           = useState<number | null>(null);
   const [isDragging, setIsDragging]         = useState(false);
   const [dividerHover, setDividerHover]     = useState(false);
   const [misRole,    setMisRole]            = useState<string | null>(null);        // role whose Misalignments panel is open
@@ -1299,13 +1304,29 @@ export function BookingEngineScreen({
     scrollX: leftScroll,
     onScrollX: setLeftScroll,
     onOpenProperties: () => setPropsOpen(true),
+    colWidths, titleWidth,
+    hotDivider: resizing ?? hotDivider,
+    onHotDivider: setHotDivider,
+    onResizeStart: (divider, e, startW) => {
+      e.preventDefault(); e.stopPropagation();
+      setResizing(divider);
+      const x0 = e.clientX;
+      const lo = divider === 0 ? TITLE_DRAG_MIN : COL_MIN;
+      const onMove = (m: MouseEvent) => {
+        const w = Math.round(Math.max(lo, Math.min(COL_MAX, startW + m.clientX - x0)));
+        if (divider === 0) setTitleWidth(w);
+        else setColWidths(prev => { const n = [...prev]; for (let i = 0; i < divider - 1; i++) if (n[i] == null) n[i] = COL_W; n[divider - 1] = w; return n; });
+      };
+      const onUp = () => { setResizing(null); window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+      window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
+    },
   };
   // Every change in the panel applies straight away (no Apply button)
   const changeTableProperties = (tabs: Parameters<typeof tabsToConfig>[0]) => {
     const cfg = tabsToConfig(tabs);
     setTableCfg(cfg);
     // Make room for the columns (the panel stays resizable)
-    if (hasTableColumns(cfg) && tableWidth(cfg) > leftWidth) setLeftWidth(Math.min(tableWidth(cfg), MAX_AUTO_LEFT));
+    if (hasTableColumns(cfg) && tableWidth(cfg, colWidths, titleWidth) > leftWidth) setLeftWidth(Math.min(tableWidth(cfg, colWidths, titleWidth), MAX_AUTO_LEFT));
     onTableProperties?.(cfg);
   };
 
@@ -1329,7 +1350,7 @@ export function BookingEngineScreen({
 
   return (
     <DividerCtx.Provider value={{ onDragStart, hot: dividerHover || isDragging, setHover: setDividerHover }}>
-    <div style={{ display: "flex", height: "var(--ips-vh, 100vh)", overflow: "hidden", background: "var(--palette-neutral-2)", cursor: isDragging ? "col-resize" : undefined }}>
+    <div style={{ display: "flex", height: "var(--ips-vh, 100vh)", overflow: "hidden", background: "var(--palette-neutral-2)", cursor: isDragging || resizing !== null ? "col-resize" : undefined, userSelect: resizing !== null ? "none" : undefined }}>
       <Navbar activeId="booking" onSelect={onNavigate} avatarInitials={avatarInitials} />
 
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
