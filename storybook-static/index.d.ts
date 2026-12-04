@@ -110,6 +110,23 @@ export declare type AvatarProps = {
 
 export declare type AvatarSize = "small" | "big";
 
+declare type BEColumn = {
+    id: string;
+    label: string;
+    section: "table" | "inline" | "hidden";
+    state: BEFieldState;
+    /** Locked columns cannot be dragged or have their state changed */
+    locked?: boolean;
+};
+
+declare type BEFieldState = "table" | "list" | "hidden";
+
+declare type BETab = {
+    id: string;
+    label: string;
+    columns: BEColumn[];
+};
+
 export declare type BookingCategoryData = {
     name?: string;
     displayAs?: string;
@@ -2003,6 +2020,32 @@ export declare type TableColumn<T = Record<string, unknown>> = {
     iconName?: string;
     /** Alignment override; defaults based on type */
     align?: "left" | "center" | "right";
+};
+
+declare type TableColumn_2 = {
+    id: string;
+    label: string;
+    visible: boolean;
+};
+
+export declare function TablePropertiesSidePanel({ open, onClose, data, }: TablePropertiesSidePanelProps): default_2.JSX.Element;
+
+export declare type TablePropertiesSidePanelData = {
+    variant: "default";
+    groupingOn?: boolean;
+    columns: TableColumn_2[];
+    onApply?: (columns: TableColumn_2[], grouping: boolean) => void;
+} | {
+    variant: "be";
+    tabs: BETab[];
+    /** Called on every change (a field switched, a field moved): the table follows straight away, there is no Apply button */
+    onChange?: (tabs: BETab[]) => void;
+};
+
+export declare type TablePropertiesSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    data: TablePropertiesSidePanelData;
 };
 
 export declare type TableProps<T extends TableRow = TableRow> = {
