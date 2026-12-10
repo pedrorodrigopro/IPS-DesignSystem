@@ -49,10 +49,21 @@ export function groupMonths(count: number, dateOf: (i: number) => Date): MonthSp
   return out;
 }
 
-export type HeaderMode = "day" | "dayNum" | "week";
+export type HeaderMode = "day" | "dayNum" | "week" | "month";
 
 /** Month and label rows for the Gantt header in the given mode, from the first day of the timeline */
 export function ganttHeaderModel(start: Date, mode: HeaderMode): { months: MonthSpan[]; labels: string[] } {
+  if (mode === "month") {
+    // one column per month (a week belongs to the month of its Thursday); the row above holds the years
+    const weekMonths = groupMonths(TIMELINE_DAYS / 7, w => addDays(start, w * 7 + 3));
+    const years: MonthSpan[] = [];
+    weekMonths.forEach(m => {
+      const y = m.label.split(" ")[1];
+      if (years.length && years[years.length - 1].label === y) years[years.length - 1].n++;
+      else years.push({ label: y, short: y, n: 1 });
+    });
+    return { months: years, labels: weekMonths.map(m => m.short) };
+  }
   if (mode === "week") {
     const weeks = TIMELINE_DAYS / 7;
     return {
@@ -111,7 +122,7 @@ export type TimelineThumb = { l: number; w: number; d0: number; d1: number };
  *  nCols   columns in the timeline; perCol days per column (1 Gantt, 7 Grid)
  *  k       column px per zoom unit (Gantt 1: px per day; Grid 2: px per week)
  */
-export function useTimeline({ scrollRef, offset, nCols, perCol, k, start, watch }: {
+export function useTimeline({ scrollRef, offset, nCols, perCol, k, start, watch, unit }: {
   scrollRef: React.RefObject<HTMLDivElement | null>;
   offset: number;
   nCols: number;
@@ -120,6 +131,8 @@ export function useTimeline({ scrollRef, offset, nCols, perCol, k, start, watch 
   start: Date;
   /** Anything that swaps the scroll element (calendar type, panel) */
   watch?: unknown;
+  /** "month": one column per month (perCol is then the average days of a month) */
+  unit?: "day" | "week" | "month";
 }) {
   const [zoom, setZoom] = useState(48);
   const [avail, setAvail] = useState(1000);
@@ -142,8 +155,8 @@ export function useTimeline({ scrollRef, offset, nCols, perCol, k, start, watch 
   const colW = Math.max(zoom * k, avail / nCols);
   const totalW = colW * nCols;
   const ppd = colW / perCol;               // px per day
-  const mode: HeaderMode = perCol === 1 ? (ppd >= 36 ? "day" : ppd >= 18 ? "dayNum" : "week") : "week";
-  const hUnit = mode === "week" ? ppd * 7 : ppd;   // px per header column
+  const mode: HeaderMode = unit === "month" ? "month" : perCol === 1 ? (ppd >= 36 ? "day" : ppd >= 18 ? "dayNum" : "week") : "week";
+  const hUnit = mode === "month" ? colW : mode === "week" ? ppd * 7 : ppd;   // px per header column
   geom.current = { unit: ppd, avail, totalW, nDays: nCols * perCol };
 
   const updateThumb = useCallback(() => {
@@ -162,6 +175,15 @@ export function useTimeline({ scrollRef, offset, nCols, perCol, k, start, watch 
     const el = scrollRef.current;
     if (el && pendingScroll.current != null) { el.scrollLeft = pendingScroll.current; pendingScroll.current = null; }
   }, [zoom, scrollRef]);
+  // A new scale (days, weeks, months) starts at the default zoom, from the start of the timeline
+  const scaleKey = `${nCols}:${perCol}:${k}`;
+  const lastScale = useRef(scaleKey);
+  useLayoutEffect(() => {
+    if (lastScale.current === scaleKey) return;
+    lastScale.current = scaleKey;
+    setZoom(48);
+    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+  }, [scaleKey, scrollRef]);
   useEffect(() => { updateThumb(); });   // after every render: content width, rows or zoom may have changed
 
   // Drag the thumb: scroll

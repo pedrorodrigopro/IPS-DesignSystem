@@ -26,24 +26,43 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
+// Hours model (every Projects story below): the Daily | Weekly | Monthly toggle, hour cells for Weekly / Monthly (and the Grid), Delta as a table column.
+// Edit a role's cells: its Delta (booked − requested, red when hours are missing, green at 0h) goes negative and the role becomes misaligned with its bookings.
+// Edit a person's cells: the booking becomes misaligned and the role's Delta goes positive. Everything else follows: pills, dashed outlines, misalignment icons and panel.
+const HOURS_TABLE_PROPERTIES: TableFieldsConfig = {
+  engagement: { table: [], inline: [] },
+  role:       { table: ["delta"], inline: [] },   // Delta exists on roles only
+  profile:    { table: [], inline: [] },
+};
+const HOURS_DOC =
+  "Grid views have a Daily | Weekly | Monthly toggle next to the date range (the Gantt has none: it always shows pills): Daily is a cell per day (a week's hours spread over its five working days), " +
+  "Weekly and Monthly a cell per week / month. The cells are editable: a role's cells are the hours it requests (availability rules), a person's the hours booked, an engagement's the sum of its roles. " +
+  "A month cell spreads what you type over its weeks. Edit a role's cells: its Delta (a table field: booked − requested) goes negative and the role gets misaligned. Edit a person's: the booking gets misaligned and the role's Delta goes positive. " +
+  "Misaligned weeks show the dashed outline and the misalignment icon (it opens the Misalignments panel); the Daily pills follow every edit. " +
+  "Table properties offers Requested hours and Booked hours for engagements and roles, Delta for roles only, and Booked hours for profiles.";
+
 export const ProjectsEngagementsGantt: Story = {
   name: "Projects / Engagements / Gantt",
-  render: () => <BookingEngineScreen view="engagements" calendar="gantt" />,
+  parameters: { docs: { description: { story: HOURS_DOC } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours tableProperties={HOURS_TABLE_PROPERTIES} />,
 };
 
 export const ProjectsRolesGantt: Story = {
   name: "Projects / Roles / Gantt",
-  render: () => <BookingEngineScreen view="roles" calendar="gantt" />,
+  parameters: { docs: { description: { story: HOURS_DOC } } },
+  render: () => <BookingEngineScreen view="roles" calendar="gantt" editableHours tableProperties={HOURS_TABLE_PROPERTIES} />,
 };
 
 export const ProjectsEngagementsGrid: Story = {
   name: "Projects / Engagements / Grid",
-  render: () => <BookingEngineScreen view="engagements" calendar="grid" />,
+  parameters: { docs: { description: { story: HOURS_DOC } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="grid" editableHours tableProperties={HOURS_TABLE_PROPERTIES} />,
 };
 
 export const ProjectsRolesGrid: Story = {
   name: "Projects / Roles / Grid",
-  render: () => <BookingEngineScreen view="roles" calendar="grid" />,
+  parameters: { docs: { description: { story: HOURS_DOC } } },
+  render: () => <BookingEngineScreen view="roles" calendar="grid" editableHours tableProperties={HOURS_TABLE_PROPERTIES} />,
 };
 
 export const WorkforceBookings: Story = {
@@ -60,7 +79,7 @@ export const WorkforceGrid: Story = {
 // The screen manages them itself here (a prototype can pass filters + onRemoveFilter + onClearFilters to control them).
 export const ProjectsEngagementsGanttFiltersApplied: Story = {
   name: "Projects / Engagements / Gantt — filters applied",
-  render: () => <BookingEngineScreen view="engagements" calendar="gantt" filters={[{ id: "eng", field: "Engagement", value: "Q4 Financial Audit" }, { id: "state", field: "State", value: "Open" }]} />,
+  render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours tableProperties={HOURS_TABLE_PROPERTIES} filters={[{ id: "eng", field: "Engagement", value: "Q4 Financial Audit" }, { id: "state", field: "State", value: "Open" }]} />,
 };
 
 export const WorkforceBookingsFiltersApplied: Story = {
@@ -169,5 +188,5 @@ const TABLE_PROPERTIES_APPLIED: TableFieldsConfig = {
 
 export const ProjectsEngagementsGanttTablePropertiesApplied: Story = {
   name: "Projects / Engagements / Gantt — table properties applied",
-  render: () => <BookingEngineScreen view="engagements" calendar="gantt" tableProperties={TABLE_PROPERTIES_APPLIED} initialExpanded={{ engagements: ["e2"], roles: ["r2"] }} />,
+  render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours tableProperties={TABLE_PROPERTIES_APPLIED} initialExpanded={{ engagements: ["e2"], roles: ["r2"] }} />,
 };

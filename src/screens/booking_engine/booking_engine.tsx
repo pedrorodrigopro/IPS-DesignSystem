@@ -39,6 +39,7 @@ import { BookingPill }  from "../../components/booking_pill/booking_pill";
 import type { BookingPillCategory } from "../../components/booking_pill/booking_pill";
 import { WorkforceMember } from "../../components/workforce_member/workforce_member";
 import { BookingCell }  from "../../components/booking_cell/booking_cell";
+import { Toggle }       from "../../components/toggle/toggle";
 import { MisalignmentSidePanel } from "../../components/side_panel/misalignment_side_panel";
 import type { MisalignmentSidePanelData, MisalignmentRange } from "../../components/side_panel/misalignment_side_panel";
 import { OverbookingSidePanel } from "../../components/side_panel/overbooking_side_panel";
@@ -56,7 +57,9 @@ import {
   InlineLine, LeftBody, LeftHeader, configToTabs, engagementValues, hasTableColumns, pickFields, profileValues, roleValues, rowHeight, tableWidth, tabsToConfig,
 } from "./table_fields";
 import type { LeftRowData, RowKind, TableFieldsConfig, TableLayout } from "./table_fields";
-import { TimelineHeader, ganttHeaderModel, p2, TIMELINE_DAYS, useTimeline, weekLabelMonday } from "./timeline";
+import { TimelineHeader, ganttHeaderModel, groupMonths, p2, TIMELINE_DAYS, useTimeline, weekLabelMonday, addDays } from "./timeline";
+import { applyHours, bookingHoursKey, roleHoursKey } from "./hours_model";
+import type { HoursEdits } from "./hours_model";
 import type { HeaderMode, MonthSpan } from "./timeline";
 
 // ── Typography helpers ────────────────────────────────────────────────────────
@@ -130,9 +133,10 @@ function SB({ children, style }: { children: React.ReactNode; style?: React.CSSP
 
 // The Gantt timeline is 26 weeks (182 days) from a Monday; the calendar shows part of it (see ./timeline for how the header follows what is in view).
 // colW = px per day. What each column says depends on the zoom: "Mo 31" (day), "31" (day number) or the first day of the week.
+/** colW = px per header column (a day, a week or a month, whatever the mode shows) */
 function GanttHeader({ colW, mode, start }: { colW: number; mode: HeaderMode; start: Date }) {
   const { months, labels } = ganttHeaderModel(start, mode);
-  return <TimelineHeader months={months} labels={labels} colW={mode === "week" ? colW * 7 : colW} />;
+  return <TimelineHeader months={months} labels={labels} colW={colW} />;
 }
 
 // ── Gantt row ─────────────────────────────────────────────────────────────────
@@ -145,12 +149,14 @@ const GANTT_COL_DEFAULT = 48;           // px per day: 28 days on a 1440px scree
 // Vertical lines every `u` px (the last px of each column)
 const gridLines = (u: number) => `repeating-linear-gradient(90deg, transparent 0, transparent ${u - 1}px, var(--palette-neutral-0) ${u - 1}px, var(--palette-neutral-0) ${u}px)`;
 
-function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true }: {
+function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, dashed }: {
   height?: number;
   pills?: { category: BookingPillCategory; label: string; hours?: string; startCol: number; spanCols: number }[];
   colW?: number;
   /** px between the vertical lines: one day, or one week when the header shows weeks */
   gridUnit?: number;
+  /** Week columns the booking is misaligned in: a dashed outline over each run of them */
+  dashed?: number[];
   /** Role pills show the role's title and requested hours (the BookingPill "Role" story), never a plain bar. Pass false only to hide the text. */
   rolePillText?: boolean;
 }) {
@@ -159,6 +165,12 @@ function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true }: {
   const totalW = cw * totalCols;
   return (
     <div style={{ position: "relative", height, borderBottom: "1px solid var(--palette-neutral-0)", display: "flex", width: totalW, minWidth: totalW, backgroundImage: gridLines(gridUnit ?? cw) }}>
+      {/* Misalignment: a dashed orange outline over the weeks of this booking that differ from what the role requests */}
+      {dashed && dashedRuns(dashed).map(r => (
+        <div key={`d${r.start}`} style={{ position: "absolute", left: r.start * 7 * cw, width: r.len * 7 * cw, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
+          <BookingPill category="misaligned" label="" />
+        </div>
+      ))}
       {/* Booking pills */}
       {pills?.map((pill, i) => (
         <div key={i} style={{
@@ -192,9 +204,52 @@ function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true }: {
   );
 }
 
+// ── Weekly / Monthly: the hours of a row as cells ──────────────────────────────
+
+/** One row of the Weekly / Monthly calendar: a BookingCell per week (or per month, the sum of its weeks). Typing in a month cell spreads the value over the month's weeks. */
+function HoursCellsRow({ row, height, scale, colW, monthGroups, onEdit }: {
+  row: FlatRow; height: number; scale: "daily" | "weekly" | "monthly"; colW: number;
+  monthGroups: { start: number; n: number }[];
+  onEdit: (edit: NonNullable<RowCells["edit"]>, weeks: number[]) => void;
+}) {
+  const weeks = TIMELINE_DAYS / 7;
+  const cells = row.cells;
+  const values = Array.from({ length: weeks }, (_, w) => cells?.values[w] ?? 0);
+  // Daily: a week's hours are spread over its five working days (Monday to Friday); a weekend cell is empty and read-only
+  const cols = scale === "weekly" ? values
+    : scale === "daily" ? Array.from({ length: TIMELINE_DAYS }, (_, d) => (d % 7 < 5 ? Math.round(values[Math.floor(d / 7)] / 5 * 10) / 10 : 0))
+    : monthGroups.map(g => values.slice(g.start, g.start + g.n).reduce((a, b) => a + b, 0));
+  const commit = (i: number, n: number) => {
+    if (!cells?.edit) return;
+    const next = [...values];
+    if (scale === "weekly") next[i] = n;
+    else if (scale === "daily") next[Math.floor(i / 7)] = Math.round(n * 5);   // a day's hours apply to the five working days of its week
+    else {
+      const g = monthGroups[i], base = Math.floor(n / g.n), rem = n - base * g.n;
+      for (let j = 0; j < g.n; j++) next[g.start + j] = base + (j < rem ? 1 : 0);
+    }
+    onEdit(cells.edit, next);
+  };
+  return (
+    <div style={{ position: "relative", display: "flex", height, width: cols.length * colW, borderBottom: "1px solid var(--palette-neutral-0)", background: row.bg ?? "white" }}>
+      {cols.map((v, i) => (
+        <div key={i} style={{ width: colW, flexShrink: 0, height: "100%", boxSizing: "border-box", borderRight: "1px solid var(--palette-neutral-0)" }}>
+          <BookingCell value={v || null} category={v > 0 ? cells?.category ?? "blue" : "empty"} readOnly={!cells?.edit || (scale === "daily" && i % 7 >= 5)} onChange={cells?.edit ? n => commit(i, n) : undefined} />
+        </div>
+      ))}
+      {/* Misalignment: a dashed outline over each run of weeks of this booking that differ from the role's requested hours (not on the Monthly scale: a month holds several weeks) */}
+      {scale !== "monthly" && row.dashed && dashedRuns(row.dashed).map(r => (
+        <div key={`d${r.start}`} style={{ position: "absolute", left: r.start * (scale === "daily" ? 7 : 1) * colW, width: r.len * (scale === "daily" ? 7 : 1) * colW, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
+          <BookingPill category="misaligned" label="" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── Data — pills attached to each row so expand/collapse always aligns ────────
 
-type GanttPill = { category: BookingPillCategory; label: string; hours?: string; startCol: number; spanCols: number };
+export type GanttPill = { category: BookingPillCategory; label: string; hours?: string; startCol: number; spanCols: number };
 
 // Which pill goes on which level:
 //   engagement row  Engagement pills (engagement-booked / engagement-partial)
@@ -402,7 +457,14 @@ function EngRow({
 // Pills live on each data node — no parallel index needed.
 // Expanding any engagement always aligns correctly.
 
-type FlatRow = LeftRowData & { rightPills?: GanttPill[] };
+/** The hours of a row as calendar cells (Weekly / Monthly scale): one number per week. A role or booking can be edited. */
+type RowCells = { values: number[]; readOnly: boolean; category: BookingCellCategory; edit?: { kind: "role" | "booking"; roleId: string; bi?: number }; dashed?: number[] };
+type FlatRow = LeftRowData & { rightPills?: GanttPill[]; cells?: RowCells; dashed?: number[] };
+const catOfBooking = (b: BookingEntry): BookingCellCategory => { const c = b.ganttPills?.[0]?.category; return c === "booking-red" ? "red" : c === "booking-purple" ? "purple" : "blue"; };
+const engCells = (eng: EngagementEntry): RowCells | undefined => (eng.roles.length && eng.roles.every(r => r.weekHours)
+  ? { values: Array.from({ length: Math.max(...eng.roles.map(r => r.weekHours!.length)) }, (_, w) => eng.roles.reduce((n, r) => n + (r.weekHours![w] ?? 0), 0)), readOnly: true, category: "empty" } : undefined);
+const roleCells = (role: RoleEntry): RowCells | undefined => (role.weekHours ? { values: role.weekHours, readOnly: false, category: "empty", edit: { kind: "role", roleId: role.id } } : undefined);
+const bookingCells = (role: RoleEntry, b: BookingEntry, bi: number): RowCells | undefined => (b.weekHours ? { values: b.weekHours, readOnly: false, category: catOfBooking(b), edit: { kind: "booking", roleId: role.id, bi }, dashed: b.misalignedWeeks } : undefined);
 
 const roleFields = (eng: EngagementEntry, role: RoleEntry, cfg: TableFieldsConfig) =>
   pickFields("role", roleValues({ id: role.id, name: role.name, state: role.state, roleId: role.roleId, expiry: role.expiry, assignee: role.assignee, dueDays: eng.dueDays, engagement: eng.name, resource: role.bookings[0]?.name, fields: role.fields }), cfg);
@@ -430,7 +492,7 @@ function buildRows(
       key: eng.id, ...leftProps("engagement", ef, true),
       bg: "white",
       indent: 4,
-      rightPills: eng.ganttPills,
+      rightPills: eng.ganttPills, cells: engCells(eng),
       leftContent: (
         <Row gap={0} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
           {/* Chevron aligned to top line */}
@@ -460,7 +522,7 @@ function buildRows(
         key: role.id, ...leftProps("role", rf, true),
         bg: "var(--palette-neutral-2)",
         indent: 20,
-        rightPills: rolePills(role),
+        rightPills: rolePills(role), cells: roleCells(role),
         leftContent: (
           <Row gap={0} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
             {/* Chevron — top-aligned */}
@@ -491,7 +553,7 @@ function buildRows(
           key: `${role.id}-b${bi}`, ...leftProps("profile", bf, false),
           bg: "var(--palette-neutral-2)",
           indent: 40,
-          rightPills: bookingPills(booking),
+          rightPills: bookingPills(booking), cells: bookingCells(role, booking, bi), dashed: booking.misalignedWeeks,
           leftContent: (
             <Row gap={6} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
               {/* Profile icon — primary text colour, top-aligned */}
@@ -541,7 +603,7 @@ function buildRolesRows(
         key: role.id, ...leftProps("role", rf, true),
         bg: "white",
         indent: 4,
-        rightPills: rolePills(role),
+        rightPills: rolePills(role), cells: roleCells(role),
         leftContent: (
           <Row gap={0} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
             <button onClick={() => onToggleRole(role.id)} style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 4px 0", color: "var(--palette-blue-0)", display: "flex", alignItems: "flex-start", flexShrink: 0, transform: roleExpanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
@@ -550,7 +612,12 @@ function buildRolesRows(
             <Icon name="role" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginRight: 6, marginTop: 2 }} />
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ ...bodyBold, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{role.name}</div>
-              {role.misaligned ? <SubLine misaligned onMisalignment={role.misalignment && onMisalignment ? () => onMisalignment(role.id) : undefined}>{eng.name}</SubLine> : <span style={{ ...labelCss, marginTop: 2, display: "block" }}>{eng.name}</span>}
+              {/* Second line: misalignment icon, Workflow state pill and the engagement the role belongs to (as the pill + counts line of the Engagements view) */}
+              <Row gap={6} style={{ marginTop: 2, minWidth: 0 }}>
+                {role.misaligned && <MisalignIcon onClick={role.misalignment && onMisalignment ? () => onMisalignment(role.id) : undefined} />}
+                <PillWFState state={role.state} size="small" />
+                <span style={{ ...labelCss, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{eng.name}</span>
+              </Row>
               <InlineLine items={rf.inline} />
             </div>
           </Row>
@@ -566,7 +633,7 @@ function buildRolesRows(
           key: `roles-${role.id}-b${bi}`, ...leftProps("profile", bf, false),
           bg: "var(--palette-neutral-2)",
           indent: 28,
-          rightPills: bookingPills(booking),
+          rightPills: bookingPills(booking), cells: bookingCells(role, booking, bi), dashed: booking.misalignedWeeks,
           leftContent: (
             <Row gap={6} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
               <Icon name="profile" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginTop: 2 }} />
@@ -1214,16 +1281,33 @@ export type BookingEngineScreenProps = {
   preferences?: BookingEnginePreferences;
   /** A preference was changed in the Booking Module preferences panel */
   onPreferences?: (preferences: BookingEnginePreferences) => void;
+  /**
+   * Hours model (Projects, Gantt): a Daily | Weekly | Monthly toggle next to the date range. Daily is the Gantt with pills; Weekly and Monthly show the hours as cells
+   * (role row = requested hours / availability rules, person row = hours booked, engagement row = sum of its roles, read-only). Editing a cell keeps the value and everything
+   * follows: Gantt pills, Delta (booked − requested, also a table field), misalignment icons, dashed outlines and the Misalignments panel. A month cell spreads its value over its weeks.
+   */
+  editableHours?: boolean;
+  /** An hours cell was edited: the whole week array of that role (requested hours) or booking (hours booked) */
+  onHoursChange?: (change: { level: "role" | "booking"; roleId: string; bookingIndex?: number; weeks: number[] }) => void;
   /** Navbar item clicked */
   onNavigate?: (id: string) => void;
   avatarInitials?: string;
 };
 
 export function BookingEngineScreen({
+  editableHours = false, onHoursChange,
   view: initialView = "engagements", calendar: initialCalendar = "gantt", panel: initialPanel = "projects",
-  engagements = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, onNavigate, avatarInitials,
+  engagements: engagementsIn = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, onNavigate, avatarInitials,
 }: BookingEngineScreenProps) {
   const ganttStart = new Date(`${ganttFrom ?? "2026-08-31"}T00:00:00Z`);
+  // Hours model: what was typed into the Weekly / Monthly cells (whole week arrays per role / booking). Every row, panel and table field reads the engagements through it.
+  const [scale, setScale] = useState<"daily" | "weekly" | "monthly">(editableHours && initialCalendar === "grid" ? "weekly" : "daily");
+  const [hoursEdits, setHoursEdits] = useState<HoursEdits>({});
+  const engagements = applyHours(engagementsIn, hoursEdits, { live: editableHours, start: ganttStart });
+  const editHours = (edit: NonNullable<RowCells["edit"]>, weeks: number[]) => {
+    setHoursEdits(e => ({ ...e, [edit.kind === "role" ? roleHoursKey(edit.roleId) : bookingHoursKey(edit.roleId, edit.bi!)]: weeks }));
+    onHoursChange?.({ level: edit.kind, roleId: edit.roleId, bookingIndex: edit.bi, weeks });
+  };
   const [panel,    setPanel]    = useState<"projects" | "workforce">(initialPanel);
   const [view,     setView]     = useState<ViewType>(initialView);
   const [calendar, setCalendar] = useState<CalendarType>(initialCalendar);
@@ -1298,6 +1382,7 @@ export function BookingEngineScreen({
   const rootKind: RowKind = panel === "workforce" ? "profile" : view === "roles" ? "role" : "engagement";
   const tbl: TableLayout = {
     cfg: tableCfg,
+    // A column is named after the view's root row type: where that type has no field in the column (e.g. Delta, which exists on roles only) the header stays empty
     headers: tableCfg[rootKind].table.map(id => FIELD_CATALOG[rootKind].find(d => d.id === id)?.label ?? id),
     titleLabel: TITLE_LABEL[rootKind],
     rootKind,
@@ -1335,18 +1420,34 @@ export function BookingEngineScreen({
     ? (wfView === "grid" ? "grid" : "gantt")
     : calendar;
   // The timeline of the calendar in view: Gantt = 26 weeks of days from a Monday; Grid = its weeks. Zoom, the part in view (thumb) and the period text come from here.
-  const isGantt = effectiveCalendar === "gantt";
+  // With the hours model every Projects view (Gantt or Grid) uses the same scroller and the Daily | Weekly | Monthly toggle; the Grid shows hour cells even on the Daily scale (one per day)
+  const hoursMode = editableHours && panel === "projects";
+  const isGantt = effectiveCalendar === "gantt" || hoursMode;
   const gridWeeks: GridWeeks = panel === "workforce" ? WF_WEEKS_DATA : (weeks ?? GRID_WEEKS);
   const weekCount = gridWeeks.flatMap(m => m.weeks).length;
+  // Daily / Weekly / Monthly (Projects Gantt with the hours model): weeks are the timeline's 26 weeks, months group them by the month of their Thursday
+  // The toggle belongs to the Grid views only: the Gantt always shows pills (Daily); the Grid shows hour cells per day, week or month
+  const gridView = hoursMode && effectiveCalendar === "grid";
+  const hoursScale: "daily" | "weekly" | "monthly" = gridView ? scale : "daily";
+  const showCells = gridView;   // hour cells instead of Gantt pills
+  const monthGroups = (() => { let start = 0; return groupMonths(TIMELINE_DAYS / 7, w => addDays(ganttStart, w * 7 + 3)).map(m => { const g = { start, n: m.n }; start += m.n; return g; }); })();
   const tl = useTimeline({
     scrollRef,
     offset: isGantt ? leftWidth + 4 : 0,                       // the Gantt scroller also holds the left table
-    nCols: isGantt ? GANTT_TOTAL_COLS : weekCount,
-    perCol: isGantt ? 1 : 7,
-    k: isGantt ? 1 : 2,
+    nCols: !isGantt ? weekCount : hoursScale === "weekly" ? TIMELINE_DAYS / 7 : hoursScale === "monthly" ? monthGroups.length : GANTT_TOTAL_COLS,
+    perCol: !isGantt ? 7 : hoursScale === "weekly" ? 7 : hoursScale === "monthly" ? TIMELINE_DAYS / monthGroups.length : 1,
+    k: !isGantt ? 2 : hoursScale === "weekly" ? 2 : hoursScale === "monthly" ? 4 : 1,
+    unit: hoursScale === "monthly" ? "month" : undefined,
     start: isGantt ? ganttStart : gridStart(gridWeeks, ganttStart),
     watch: `${effectiveCalendar}-${panel}`,
   });
+  // "Show" in the Misalignments / Overbookings panels scrolls the calendar to the weeks (the Grid does it itself; this is the hours-model calendar)
+  useEffect(() => {
+    if (!hoursMode || !focusWeek || !scrollRef.current) return;
+    const w = focusWeek.week;
+    const left = hoursScale === "daily" ? w * 7 * tl.colW : hoursScale === "weekly" ? w * tl.colW : (monthGroups.findIndex(g => w >= g.start && w < g.start + g.n)) * tl.colW;
+    scrollRef.current.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+  }, [focusWeek?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <DividerCtx.Provider value={{ onDragStart, hot: dividerHover || isDragging, setHover: setDividerHover }}>
@@ -1399,7 +1500,7 @@ export function BookingEngineScreen({
                 <Button kind="icon" size="regular" title="Add"><Icon name="add" size={16} /></Button>
                 {panel === "workforce"
                   ? <WorkforceViewSelector wfView={wfView} wfMetric={wfMetric} onWfView={setWfView} onWfMetric={setWfMetric} />
-                  : <ProjectsViewSelector view={view} calendar={calendar} onView={setView} onCalendar={setCalendar} />
+                  : <ProjectsViewSelector view={view} calendar={calendar} onView={setView} onCalendar={c => { setCalendar(c); if (editableHours && c === "grid" && scale === "daily") setScale("weekly"); }} />
                 }
               </>
             }
@@ -1428,6 +1529,16 @@ export function BookingEngineScreen({
               <span style={bodyBold}>{tl.range}</span>
               <Button kind="iconTertiary" size="regular" title="Next" onClick={() => tl.pageBy(1)}><Icon name="chevron-right" size={16} /></Button>
             </div>
+            {/* Daily | Weekly | Monthly: how the Gantt shows time (hours model) */}
+            {gridView && (
+              <div style={{ width: 252, flexShrink: 0 }}>
+                <Toggle
+                  options={[{ value: "daily", label: "Daily" }, { value: "weekly", label: "Weekly" }, { value: "monthly", label: "Monthly" }]}
+                  value={scale}
+                  onChange={v => setScale(v as "daily" | "weekly" | "monthly")}
+                />
+              </div>
+            )}
             {/* Custom dropdown — right */}
             <span style={{ display: "inline-block", width: "max-content" }}>
               <InputSelect value={tl.custom} />
@@ -1440,7 +1551,7 @@ export function BookingEngineScreen({
           {panel === "workforce" && effectiveCalendar === "grid" ? (
             /* ── Workforce Grid ── */
             <WorkforceGridCalendar profiles={WORKFORCE} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expandedWf} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
-          ) : effectiveCalendar === "grid" ? (
+          ) : effectiveCalendar === "grid" && !hoursMode ? (
             /* ── Projects Grid ── */
             <GridCalendar engagements={engagements} view={view} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expanded} expandedRoles={expandedRoles} weeks={weeks} roleRow={roleRow} countLabel={countLabel} onCellChange={onCellChange} focusWeek={focusWeek} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
           ) : (
@@ -1453,7 +1564,7 @@ export function BookingEngineScreen({
                 <ColDivider handle={false} />
                 {/* Header gantt area — overflow hidden, synced via scroll */}
                 <div id="gantt-hdr" style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-                  <GanttHeader colW={tl.ppd} mode={tl.mode} start={ganttStart} />
+                  <GanttHeader colW={tl.hUnit} mode={tl.mode} start={ganttStart} />
                 </div>
               </div>
 
@@ -1471,9 +1582,9 @@ export function BookingEngineScreen({
                 <LeftBody rows={flatRows} leftWidth={leftWidth} tbl={tbl} style={{ position: "sticky", left: 0, zIndex: 1, background: "white" }} />
                 <ColDivider style={{ position: "sticky", left: leftWidth, zIndex: 1 }} />
                 <div style={{ flexShrink: 0 }}>
-                  {flatRows.map(row => (
-                    <GanttRow key={row.key} height={row.height} pills={row.rightPills} colW={tl.ppd} gridUnit={tl.hUnit} rolePillText={rolePillText} />
-                  ))}
+                  {flatRows.map(row => !showCells
+                    ? <GanttRow key={row.key} height={row.height} pills={row.rightPills} colW={tl.ppd} gridUnit={tl.hUnit} rolePillText={rolePillText} dashed={row.dashed} />
+                    : <HoursCellsRow key={row.key} height={row.height} row={row} scale={hoursScale} colW={tl.colW} monthGroups={monthGroups} onEdit={editHours} />)}
                 </div>
               </div>
 

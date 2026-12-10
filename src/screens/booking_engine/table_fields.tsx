@@ -34,7 +34,9 @@ const labelCss: React.CSSProperties = { fontFamily: "var(--font-family)", fontSi
 // ── Types and catalog ─────────────────────────────────────────────────────────
 
 export type RowKind = "engagement" | "role" | "profile";
-export type FieldValue = { id: string; label: string; value: string };
+/** `tone` colours a Delta value: negative = red (hours still missing), zero = green, positive = as any value */
+export type FieldValue = { id: string; label: string; value: string; tone?: "negative" | "zero" };
+const TONE_COLOUR: Record<"negative" | "zero", string> = { negative: "var(--palette-red-0)", zero: "var(--palette-green-0)" };
 
 type FieldDef = { id: string; label: string };
 
@@ -49,6 +51,8 @@ export const FIELD_CATALOG: Record<RowKind, FieldDef[]> = {
     { id: "duration",       label: "Duration" },
     { id: "createdAt",      label: "Date created" },
     { id: "principalOwner", label: "Principal owner" },
+    { id: "requestedHours", label: "Requested hours" },
+    { id: "bookedHours",    label: "Booked hours" },
   ],
   role: [
     { id: "id",             label: "ID" },
@@ -61,6 +65,9 @@ export const FIELD_CATALOG: Record<RowKind, FieldDef[]> = {
     { id: "principalOwner", label: "Principal owner" },
     { id: "engagement",     label: "Engagement" },
     { id: "resource",       label: "Resource" },
+    { id: "requestedHours", label: "Requested hours" },
+    { id: "bookedHours",    label: "Booked hours" },
+    { id: "delta",          label: "Delta" },
   ],
   // From the profile screen (Organisation Data and side panel)
   profile: [
@@ -75,6 +82,7 @@ export const FIELD_CATALOG: Record<RowKind, FieldDef[]> = {
     { id: "startingDate", label: "Starting date" },
     { id: "languages",    label: "Languages" },
     { id: "reportsTo",    label: "Reports to" },
+    { id: "bookedHours",  label: "Booked hours" },
   ],
 };
 
@@ -221,7 +229,11 @@ export function profileValues(p: ProfileSource): Record<string, string> {
 /** The row's table and inline values, in the order set in the panel */
 export function pickFields(kind: RowKind, values: Record<string, string>, cfg: TableFieldsConfig): { table: FieldValue[]; inline: FieldValue[] } {
   const defs = FIELD_CATALOG[kind];
-  const toValue = (id: string): FieldValue => ({ id, label: defs.find(d => d.id === id)?.label ?? id, value: values[id] || "-" });
+  const toValue = (id: string): FieldValue => {
+    const value = values[id] || "-";
+    const tone = id === "delta" ? (value.startsWith("-") && value !== "-" ? "negative" : value === "0h" ? "zero" : undefined) : undefined;
+    return { id, label: defs.find(d => d.id === id)?.label ?? id, value, tone };
+  };
   return { table: cfg[kind].table.map(toValue), inline: cfg[kind].inline.map(toValue) };
 }
 
@@ -236,7 +248,7 @@ export function InlineLine({ items }: { items: FieldValue[] }) {
         <React.Fragment key={it.id}>
           {i > 0 && <span style={{ margin: "0 4px", flexShrink: 0 }}>·</span>}
           <Tooltip content={`${it.label}: ${it.value}`} placement="up-left" portal>
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis", cursor: "default" }}>{it.value}</span>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", cursor: "default", color: it.tone ? TONE_COLOUR[it.tone] : undefined }}>{it.value}</span>
           </Tooltip>
         </React.Fragment>
       ))}
@@ -351,7 +363,7 @@ export function LeftRow({ row, leftWidth, tbl }: { row: LeftRowData; leftWidth: 
             title={v ? `${v.label}: ${v.value}` : undefined}
             style={{ width: colWidthAt(tbl.colWidths, i), flexShrink: 0, boxSizing: "border-box", padding: "8px 8px 0", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", ...edgeStyle(tbl, i + 1), ...cellText[row.kind] }}
           >
-            {v?.value}
+            {v?.tone ? <span style={{ color: TONE_COLOUR[v.tone] }}>{v.value}</span> : v?.value}
             {/* Nested levels: the field's label right below the value (label-unselected, blue-2) */}
             {v && row.kind !== tbl.rootKind && <div style={nestedLabelCss}>{v.label}</div>}
           </div>
