@@ -47,6 +47,14 @@ export const ProjectsEngagementsGantt: Story = {
   render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours tableProperties={HOURS_TABLE_PROPERTIES} />,
 };
 
+export const ProjectsEngagementsGanttScreenPanels: Story = {
+  name: "Projects / Engagements / Gantt — screen panels",
+  parameters: { docs: { description: { story:
+    "Click the title of an engagement or a role in the left table: its screen opens in a 900px side panel (EngagementPanel / RolePanel, with Overview, Matches ... tabs, the roles' requested and booked hours from the table). " +
+    "The Edit icon of the panel header turns it into the Edit engagement / Edit role form (Update keeps the title, Close goes back). Same hours model as the Gantt story." } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours tableProperties={HOURS_TABLE_PROPERTIES} screenPanels />,
+};
+
 export const ProjectsRolesGantt: Story = {
   name: "Projects / Roles / Gantt",
   parameters: { docs: { description: { story: HOURS_DOC } } },

@@ -51,6 +51,8 @@ import type { BookingCellCategory } from "../../components/booking_cell/booking_
 import type { WFState } from "../../components/pill/pill";
 import { TablePropertiesSidePanel } from "../../components/side_panel/table_properties_side_panel";
 import { BookingEnginePreferencesSidePanel, DEFAULT_BOOKING_ENGINE_PREFERENCES } from "../../components/side_panel/booking_engine_preferences_side_panel";
+import { RolePanel } from "../role/role_panel";
+import { EngagementPanel } from "../engagement/engagement_panel";
 import type { BookingEnginePreferences } from "../../components/side_panel/booking_engine_preferences_side_panel";
 import {
   COL_MAX, COL_MIN, COL_W, MAX_AUTO_LEFT, NO_TABLE_FIELDS, TITLE_DRAG_MIN, ROW_H, HEADER_H, TITLE_LABEL, FIELD_CATALOG,
@@ -58,7 +60,7 @@ import {
 } from "./table_fields";
 import type { LeftRowData, RowKind, TableFieldsConfig, TableLayout } from "./table_fields";
 import { TimelineHeader, ganttHeaderModel, groupMonths, p2, TIMELINE_DAYS, useTimeline, weekLabelMonday, addDays } from "./timeline";
-import { applyHours, bookingHoursKey, roleHoursKey } from "./hours_model";
+import { applyHours, bookingHoursKey, roleHoursKey, roleModel, sumHours } from "./hours_model";
 import type { HoursEdits } from "./hours_model";
 import type { HeaderMode, MonthSpan } from "./timeline";
 
@@ -106,6 +108,26 @@ function SubLine({ misaligned, onMisalignment, overbooked, onOverbooking, childr
 
 // The vertical divider between the left table and the calendar: the header row piece and the rows piece are one drag target. Hovering or dragging either turns the whole line blue (IPS draggable divider hover).
 const DividerCtx = createContext<{ onDragStart: (e: React.MouseEvent) => void; hot: boolean; setHover: (h: boolean) => void } | null>(null);
+
+// Screen panels (screenPanels): the titles of engagements and roles in the left table open their screen in a side panel
+type ScreenOpeners = { role: (id: string) => void; engagement: (id: string) => void } | null;
+const ScreenOpenCtx = createContext<ScreenOpeners>(null);
+
+/** The title of an engagement / role row: plain text, or (with screen panels on) a link that opens the Role / Engagement panel */
+function TitleLink({ kind, id, style, children }: { kind: "role" | "engagement"; id: string; style: React.CSSProperties; children: React.ReactNode }) {
+  const open = useContext(ScreenOpenCtx);
+  const [hover, setHover] = useState(false);
+  if (!open) return <div style={style}>{children}</div>;
+  const go = (e: React.SyntheticEvent) => { e.stopPropagation(); open[kind](id); };
+  return (
+    <div
+      role="link" tabIndex={0} title={kind === "role" ? "Open role" : "Open engagement"}
+      onClick={go} onKeyDown={e => { if (e.key === "Enter") go(e); }}
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      style={{ ...style, cursor: "pointer", ...(hover ? { textDecoration: "underline", color: "var(--palette-primary-0)" } : null) }}
+    >{children}</div>
+  );
+}
 function ColDivider({ handle = true, style }: { handle?: boolean; style?: React.CSSProperties }) {
   const c = useContext(DividerCtx)!;
   return (
@@ -503,7 +525,7 @@ function buildRows(
           <Icon name="engagement" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginRight: 6, marginTop: 2 }} />
           {/* Title + sub-label */}
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ ...bodyBold, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{eng.name}</div>
+            <TitleLink kind="engagement" id={eng.id} style={{ ...bodyBold, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{eng.name}</TitleLink>
             <div style={labelCss}>{eng.rolesBooked}</div>
             <InlineLine items={ef.inline} />
           </div>
@@ -532,7 +554,7 @@ function buildRows(
             {/* Role icon — primary text colour, top-aligned */}
             <Icon name="role" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginRight: 6, marginTop: 2 }} />
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ ...bodyBold, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{role.name}</div>
+              <TitleLink kind="role" id={role.id} style={{ ...bodyBold, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{role.name}</TitleLink>
               <Row gap={6} style={{ marginTop: 2 }}>
                 {role.misaligned && <MisalignIcon onClick={role.misalignment && onMisalignment ? () => onMisalignment(role.id) : undefined} />}
                 <PillWFState state={role.state} size="small" />
@@ -611,7 +633,7 @@ function buildRolesRows(
             </button>
             <Icon name="role" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginRight: 6, marginTop: 2 }} />
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ ...bodyBold, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{role.name}</div>
+              <TitleLink kind="role" id={role.id} style={{ ...bodyBold, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{role.name}</TitleLink>
               {/* Second line: misalignment icon, Workflow state pill and the engagement the role belongs to (as the pill + counts line of the Engagements view) */}
               <Row gap={6} style={{ marginTop: 2, minWidth: 0 }}>
                 {role.misaligned && <MisalignIcon onClick={role.misalignment && onMisalignment ? () => onMisalignment(role.id) : undefined} />}
@@ -1289,6 +1311,11 @@ export type BookingEngineScreenProps = {
   editableHours?: boolean;
   /** An hours cell was edited: the whole week array of that role (requested hours) or booking (hours booked) */
   onHoursChange?: (change: { level: "role" | "booking"; roleId: string; bookingIndex?: number; weeks: number[] }) => void;
+  /**
+   * Screen panels (Projects): clicking the title of an engagement or a role in the left table opens its screen in a 900px side panel (EngagementPanel / RolePanel);
+   * its Edit icon turns the panel into the edit form. Default: off.
+   */
+  screenPanels?: boolean;
   /** Navbar item clicked */
   onNavigate?: (id: string) => void;
   avatarInitials?: string;
@@ -1297,7 +1324,7 @@ export type BookingEngineScreenProps = {
 export function BookingEngineScreen({
   editableHours = false, onHoursChange,
   view: initialView = "engagements", calendar: initialCalendar = "gantt", panel: initialPanel = "projects",
-  engagements: engagementsIn = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, onNavigate, avatarInitials,
+  engagements: engagementsIn = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, screenPanels = false, onNavigate, avatarInitials,
 }: BookingEngineScreenProps) {
   const ganttStart = new Date(`${ganttFrom ?? "2026-08-31"}T00:00:00Z`);
   // Hours model: what was typed into the Weekly / Monthly cells (whole week arrays per role / booking). Every row, panel and table field reads the engagements through it.
@@ -1342,6 +1369,9 @@ export function BookingEngineScreen({
   const [misRole,    setMisRole]            = useState<string | null>(null);        // role whose Misalignments panel is open
   const [focusWeek,  setFocusWeek]          = useState<{ week: number; n: number } | null>(null);
   const [overKey,    setOverKey]            = useState<{ roleId: string; bi: number } | null>(null);   // booking whose Overbookings panel is open
+  // Screen panels: the engagement / role whose screen is in the side panel (kept after closing so the panel can slide out)
+  const [screenOpen, setScreenOpen] = useState<{ kind: "role" | "engagement"; id: string; open: boolean } | null>(null);
+  const openers: ScreenOpeners = screenPanels && panel === "projects" ? { role: id => setScreenOpen({ kind: "role", id, open: true }), engagement: id => setScreenOpen({ kind: "engagement", id, open: true }) } : null;
   const openMisalignment = (roleId: string) => setMisRole(roleId);
   const openOverbooking = (roleId: string, bi: number) => setOverKey({ roleId, bi });
 
@@ -1450,6 +1480,7 @@ export function BookingEngineScreen({
   }, [focusWeek?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
+    <ScreenOpenCtx.Provider value={openers}>
     <DividerCtx.Provider value={{ onDragStart, hot: dividerHover || isDragging, setHover: setDividerHover }}>
     <div style={{ display: "flex", height: "var(--ips-vh, 100vh)", overflow: "hidden", background: "var(--palette-neutral-2)", cursor: isDragging || resizing !== null ? "col-resize" : undefined, userSelect: resizing !== null ? "none" : undefined }}>
       <Navbar activeId="booking" onSelect={onNavigate} avatarInitials={avatarInitials} />
@@ -1696,7 +1727,32 @@ export function BookingEngineScreen({
         };
         return <OverbookingSidePanel open={!!data} onClose={() => setOverKey(null)} data={data} />;
       })()}
+      {/* Screen panels: the Role / Engagement screen of the row title that was clicked (the Edit icon of the panel switches it to the edit form) */}
+      {screenPanels && screenOpen && (() => {
+        const close = () => setScreenOpen(o => (o ? { ...o, open: false } : o));
+        if (screenOpen.kind === "role") {
+          const role = engagements.flatMap(e => e.roles).find(r => r.id === screenOpen.id);
+          if (!role) return null;
+          const m = roleModel(role, hoursEdits);
+          return (
+            <RolePanel
+              key={role.id} open={screenOpen.open} onClose={close}
+              title={role.name} wfState={role.state} id={role.roleId}
+              booked={sumHours(m.booked)} requested={sumHours(m.requested)}
+            />
+          );
+        }
+        const eng = engagements.find(e => e.id === screenOpen.id);
+        if (!eng) return null;
+        return (
+          <EngagementPanel
+            key={eng.id} open={screenOpen.open} onClose={close}
+            engagement={{ id: String(400100 + engagements.indexOf(eng)), title: eng.name, state: eng.state.charAt(0).toUpperCase() + eng.state.slice(1), roleCount: eng.roles.length }}
+          />
+        );
+      })()}
     </div>
     </DividerCtx.Provider>
+    </ScreenOpenCtx.Provider>
   );
 }
