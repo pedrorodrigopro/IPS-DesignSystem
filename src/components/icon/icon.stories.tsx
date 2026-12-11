@@ -24,7 +24,7 @@ const allIcons: IconName[] = [
   "core", "cross", "development", "down", "edit", "engagement", "error",
   "filter", "filter-clean", "forbidden", "heart", "help", "hidden", "history",
   "home", "hourglass-half", "info", "insights", "learning",
-  "link", "links", "list", "location", "locked", "logout",
+  "language", "link", "links", "list", "location", "locked", "logout",
   "mail", "mandatory", "marketplace", "menu-horizontal", "menu-vertical",
   "merge", "missing", "money", "move", "note", "notifications", "open",
   "pin", "placeholder-profile", "profile", "question", "reassign", "refresh",

@@ -25,7 +25,7 @@ const meta: Meta = {
           "(ProPilot, Edit fields) under a Translate tile that goes through four states (pick a language, Translate now, progress, Reset). " +
           "Uses Page variant=\"fluid\", Header, InputInline selectors, Tile, Navigation, Input / InputTextarea, PPChatInput, " +
           "ButtonGroup and Actions sticky-panel. Edits in the fields update the preview live. With pending profile edits (Screens/MyProfile → Profiles Directory → a profile) an alert and Before / After boxes ask whether to use the new values in this version or in all versions. " +
-          "Edit fields groups the fields in accordions: Profile fields, Custom fields (Languages, Industry knowledge, Skills, Accreditations as tags; the pencil opens Relabel custom fields), " +
+          "Edit fields groups the fields in accordions: Profile fields, Custom fields (Languages, Industry knowledge, Skills, Accreditations as tags; the language token icon opens Relabel custom fields), " +
           "Contact information, Positions (the eye hides them from the CV) and Template fields (title and footer, restorable; “Applied to all selected profiles” shows in Multi exporting). " +
           "After a translation, “Review before exporting” has an info icon (“Translations have been provided by AI”). " +
           "Names, bio and details of John Smith and Mary Lee are placeholders.",

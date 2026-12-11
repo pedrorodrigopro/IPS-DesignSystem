@@ -40,6 +40,7 @@ import Hidden from "./svg/hidden.svg";
 import History from "./svg/history.svg";
 import Info from "./svg/info.svg";
 import Insights from "./svg/insights.svg";
+import Language from "./svg/language.svg";
 import Link from "./svg/link.svg";
 import Links from "./svg/links.svg";
 import List from "./svg/list.svg";
@@ -215,6 +216,7 @@ export type IconName =
   | "development"
   | "forbidden"
   | "help" | "hidden" | "history" | "hourglass-half" | "info" | "insights"
+  | "language"
   | "learning"
   | "link"
   | "substitute-parent-child" | "links" | "list" | "location" | "locked" | "logout"
@@ -298,6 +300,7 @@ const iconMap: Record<IconName, SvgComponent> = {
   "forbidden": Forbidden,
   "help": Help,
   "hourglass-half": HourglassHalf,
+  "language": Language,
   "learning": Learning,
   "hidden": Hidden,
   "history": History,

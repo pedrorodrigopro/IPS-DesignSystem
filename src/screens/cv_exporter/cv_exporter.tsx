@@ -523,7 +523,7 @@ function TranslateTile({ count }: { count: number }) {
   );
 }
 
-/** A custom field: its values as tags in a multiselect (chevron opens the list with search), "Name (3)" and a pencil that opens Relabel custom fields. */
+/** A custom field: its values as tags in a multiselect (chevron opens the list with search), "Name (3)" and, at the end of the row, the language token icon that opens Relabel custom fields. */
 function CustomTags({ label, value, options, labels, onChange, onEditLabels }: {
   label: string; value: string; options: string[]; labels: Record<string, string>;
   onChange: (v: string) => void; onEditLabels: () => void;
@@ -535,7 +535,8 @@ function CustomTags({ label, value, options, labels, onChange, onEditLabels }: {
     <Tile tileStyle="default" padding="content" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
         <span style={{ ...bodyBold, lineHeight: "115%" }}>{label} ({tags.length})</span>
-        <Button kind="iconTertiary" size="small" title={`Relabel ${label}`} onClick={onEditLabels}><Icon name="edit" size={16} /></Button>
+        {/* The language token icon sits at the end of the row, right aligned */}
+        <Button kind="iconTertiary" size="small" title={`Relabel ${label}`} onClick={onEditLabels} style={{ marginLeft: "auto" }}><Icon name="language" size={16} /></Button>
       </div>
       <div style={{ position: "relative" }}>
         <div onClick={e => { if (!(e.target as HTMLElement).closest("button")) setOpen(o => !o); }} style={{ cursor: "pointer" }}>
