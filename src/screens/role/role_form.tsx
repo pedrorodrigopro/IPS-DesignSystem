@@ -128,11 +128,11 @@ function MatchingAttributes({ data, set }: { data: RoleFormData; set: (p: Partia
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ ...labelCss, display: "flex", alignItems: "center", gap: 4 }}>Skills <Icon name="mandatory" size={16} style={{ color: "var(--palette-red-0)" }} /></div>
-      <Tile tileStyle="object-light" padding="content" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <Tile tileStyle="object-dark" padding="content" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <SkillGroup label="Essential" skills={data.essential} pool={pool} onChange={essential => set({ essential })} />
-        <Divider orientation="horizontal" />
+        <Divider orientation="horizontal" style={{ margin: "0 -16px", width: "calc(100% + 32px)" }} />
         <SkillGroup label="Supporting" skills={data.supporting} pool={pool} onChange={supporting => set({ supporting })} />
-        <Divider orientation="horizontal" />
+        <Divider orientation="horizontal" style={{ margin: "0 -16px", width: "calc(100% + 32px)" }} />
         <SkillGroup label="Hard filter" skills={data.hardFilter} pool={pool} onChange={hardFilter => set({ hardFilter })} />
       </Tile>
     </div>
@@ -146,7 +146,7 @@ function TimeRules({ rules, onChange }: { rules: TimeRule[]; onChange: (r: TimeR
   const rule = rules[idx];
   const patch = (p: Partial<TimeRule>) => onChange(rules.map((r, k) => (k === idx ? { ...r, ...p } : r)));
   return (
-    <Tile tileStyle="object-light" padding="content" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <Tile tileStyle="object-dark" padding="content" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <Button kind="iconTertiary" size="small" title="Previous rule" aria-label="Previous rule" disabled={idx === 0} onClick={() => setI(idx - 1)}><Icon name="chevron-left" size={16} /></Button>
         <span style={{ ...bodyCss, fontWeight: 700 }}>Rule {idx + 1} of {rules.length}</span>
@@ -155,7 +155,7 @@ function TimeRules({ rules, onChange }: { rules: TimeRule[]; onChange: (r: TimeR
         <Button kind="iconTertiary" size="small" title="Add rule" aria-label="Add rule" onClick={() => { onChange([...rules, EMPTY_RULE]); setI(rules.length); }}><Icon name="add" size={16} /></Button>
         <Button kind="iconTertiary" size="small" title="Remove rule" aria-label="Remove rule" disabled={rules.length === 1} onClick={() => { onChange(rules.filter((_, k) => k !== idx)); setI(Math.max(0, idx - 1)); }}><Icon name="remove" size={16} /></Button>
       </div>
-      <Divider orientation="horizontal" />
+      <Divider orientation="horizontal" style={{ margin: "0 -16px", width: "calc(100% + 32px)" }} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
         <Input label="Start date" rightIcon="calendar" value={rule.start} onChange={e => patch({ start: e.target.value })} />
         <Input label="End date" rightIcon="calendar" value={rule.end} onChange={e => patch({ end: e.target.value })} />
