@@ -286,7 +286,9 @@ const scheduleKey = (roleId: string, name: string) => `${roleId}|${name}`;
 /** Who is booked on the role: nobody unless it is confirmed or booked */
 const bookedOf = (role: RoleRow): BookedWM[] => !role.booked || !isBookedState(role) ? [] : Array.isArray(role.booked) ? role.booked : [role.booked];
 /** Height of a role's row (both tables): 60px, or taller when several pills stack in its Suggested / Booked WM cell */
-const rowHeightOf = (rp: RolePeople) => { const n = Math.max(rp.suggested.length, rp.booked.length); return Math.max(ROW_H, 16 + n * BOOKED_PILL_H + Math.max(0, n - 1) * BOOKED_GAP + 1); };
+/** Role-rows layout: a row whose engagement carries a tag is taller (the select, then the tag pill under it) */
+const TAGGED_ROW_H = 77;
+const rowHeightOf = (rp: RolePeople, minH = 0) => { const n = Math.max(rp.suggested.length, rp.booked.length); return Math.max(ROW_H, minH, 16 + n * BOOKED_PILL_H + Math.max(0, n - 1) * BOOKED_GAP + 1); };
 /** A row under a role while a person's schedule is shown (named in the block on the left, merged over their rows): the role itself (their hours on it), then their other roles, or a note when there are none */
 type ScheduleEntry = { key: string; kind: "own" | "other" | "none"; person: WMPerson; item?: BookedScheduleItem; /** first row of the person's group, and how many rows the group has */ groupSize?: number };
 function scheduleRowsOf(role: RoleRow, rp: RolePeople, open: Set<string>): ScheduleEntry[] | null {
@@ -856,6 +858,7 @@ function RolesTable({ roles, showExtraColumns = false, rowActions = "dtt", selec
   // Role-rows layout: no merged engagement cell. Role (checkbox + title) is the first column, Engagement the second: one line, editable, one per row.
   const mergedEngagement = hasEngagement && !roleRows;
   const engagementColumn = hasEngagement && roleRows;
+  const taggedMinH = (role: RoleRow) => (roleRows && role.engagement && engagementTags[role.engagement] ? TAGGED_ROW_H : 0);   // keeps the availability rows level with a tagged engagement's row
   // What each header checkbox toggles: this table's engagement titles / role ids
   // Every engagement variant has it (DTT has no availability table); only confirmed / booked roles carry a person, the rest show an empty cell
   const showBooked = !!availability;
@@ -938,7 +941,7 @@ function RolesTable({ roles, showExtraColumns = false, rowActions = "dtt", selec
             const sched = scheduleRowsOf(role, rp, scheduleOpen);
             return (
             <Fragment key={role.id}>
-            <tr className={freshRow === role.id ? "mr-row-new" : undefined} style={{ background: selectable && roleInSelection(selection, role) ? "var(--palette-primary-3)" : "white", ...(availability ? { height: rowHeightOf(rp) } : null) }}>
+            <tr className={freshRow === role.id ? "mr-row-new" : undefined} style={{ background: selectable && roleInSelection(selection, role) ? "var(--palette-primary-3)" : "white", ...(availability ? { height: rowHeightOf(rp, taggedMinH(role)) } : null) }}>
               {/* Read-only engagement title, merged across the engagement's roles: neutral light background, regular weight, checkbox selects them all */}
               {first && (
                 <td rowSpan={run.length + extra} style={{ ...tdStyle, background: "var(--palette-neutral-2)" }}>
@@ -1127,7 +1130,7 @@ function RolesTable({ roles, showExtraColumns = false, rowActions = "dtt", selec
           <Divider type="draggable" isHovered={dragging || hovered} />
         </div>
       </div>
-      <AvailabilityTable roles={roles} weeks={weeks} selection={selection} selectable={selectable} rowActions={rowActions} width={availabilityWidth} onAvailabilityChange={onAvailabilityChange} />
+      <AvailabilityTable roles={roles} weeks={weeks} selection={selection} selectable={selectable} rowActions={rowActions} width={availabilityWidth} onAvailabilityChange={onAvailabilityChange} minRowH={taggedMinH} />
     </div>
   );
 }
@@ -1136,7 +1139,7 @@ function RolesTable({ roles, showExtraColumns = false, rowActions = "dtt", selec
 // A separate table to the right of the roles table; one row per role (same 100px rows), one narrow column per week, the IPS draggable
 // Divider on its left (drag to resize the pane), and the row actions (tick + menu) sticky at its right edge.
 
-function AvailabilityTable({ roles, weeks, selection, selectable, rowActions, width, onAvailabilityChange }: { roles: RoleRow[]; weeks: string[]; selection: Selection; selectable: boolean; rowActions: RowActionsVariant; width: number; onAvailabilityChange?: AvailabilityChangeHandler }) {
+function AvailabilityTable({ roles, weeks, selection, selectable, rowActions, width, onAvailabilityChange, minRowH }: { roles: RoleRow[]; weeks: string[]; selection: Selection; selectable: boolean; rowActions: RowActionsVariant; width: number; onAvailabilityChange?: AvailabilityChangeHandler; minRowH?: (role: RoleRow) => number }) {
   const freshRow = useContext(FreshRowContext);
   const openOverbooking = useContext(OverbookingOpenContext);
   const hoursEdits = useContext(HoursEditsContext);
@@ -1195,7 +1198,7 @@ function AvailabilityTable({ roles, weeks, selection, selectable, rowActions, wi
         <tbody>
           {roles.map((role, ri) => { const rp = wm.peopleOf(role); return (
             <Fragment key={role.id}>
-            <tr className={freshRow === role.id ? "mr-row-new" : undefined} style={{ height: rowHeightOf(rp), background: selectable && roleInSelection(selection, role) ? "var(--palette-primary-3)" : "white" }}>
+            <tr className={freshRow === role.id ? "mr-row-new" : undefined} style={{ height: rowHeightOf(rp, minRowH?.(role)), background: selectable && roleInSelection(selection, role) ? "var(--palette-primary-3)" : "white" }}>
               {weeks.map((w, i) => {
                 const c = norm(role.availability?.[i]);
                 const edges: FillEdges | null = rect && ri >= rect.r0 && ri <= rect.r1 && i >= rect.c0 && i <= rect.c1
@@ -1461,13 +1464,19 @@ export function ManageRolesScreen({
   const [deleted, setDeleted] = useState<Set<string>>(new Set());
   const [freshRow, setFreshRow] = useState<string | null>(null);
   const [hoursEdits, setHoursEdits] = useState<Record<string, Record<number, number | null>>>({});
+  // Fill & Book: the roles it was done on (role id -> the suggested WM now booked, and the hours requested then). Such a role shows as Booked with that WM, whatever the host does; once the host sends it as booked itself this is ignored.
+  const [filledBy, setFilledBy] = useState<Record<string, { name: string; hours: number }>>({});
   const [engOverrides, setEngOverrides] = useState<Record<string, string>>({});   // role-rows layout: the engagement a role was moved to in its select (role id → engagement)
   const dupSeq = useRef(0);
   const trackHours: AvailabilityChangeHandler = c => { setHoursEdits(e => ({ ...e, [c.roleId]: { ...e[c.roleId], [c.weekIndex]: c.hours } })); onAvailabilityChange?.(c); };
   const groups: ManageRolesGroup[] = groupsIn.map(g => {
     let roles = [...g.roles];
     dups.forEach(d => { const i = roles.findIndex(r => r.id === d.afterId); if (i >= 0) roles.splice(i + 1, 0, d.role); });
-    return { ...g, roles: roles.filter(r => !deleted.has(r.id)).map(r => (engOverrides[r.id] ? { ...r, engagement: engOverrides[r.id] } : r)) };
+    return { ...g, roles: roles.filter(r => !deleted.has(r.id)).map(r => {
+      const x = engOverrides[r.id] ? { ...r, engagement: engOverrides[r.id] } : r;
+      const f = filledBy[x.id];
+      return f && !isBookedState(x) ? { ...x, wfState: "booked" as const, booked: { name: f.name }, bookedHours: f.hours } : x;
+    }) };
   });
   const total = groups.reduce((n, g) => n + g.roles.length, 0);
   // Counter above the groups: "X engagements · Y roles" (engagements = distinct titles; the template editor has none, so it shows roles only)
@@ -1637,7 +1646,8 @@ export function ManageRolesScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tagCommand?.n]);
   const showAvailability = availability ?? selectable;
-  const rolesWithSuggestion = groups.flatMap(g => g.roles).filter(r => suggestedFor(r).length > 0).length;
+  // The footer's Fill & Book only applies to roles that are not confirmed or booked and have a suggested WM: it counts them and stays disabled while there are none
+  const rolesWithSuggestion = groups.flatMap(g => g.roles).filter(r => !isBookedState(r) && suggestedFor(r).length > 0).length;
   // Width of the availability pane, shared by every group so dragging one divider resizes them all
   // Booked WM (and Delta) need room in the roles table, so the weeks pane opens on two weeks (one with both) instead of four (drag the divider to widen it)
   const hasBooked = groups.some(g => g.roles.some(r => r.availability));
@@ -1660,7 +1670,16 @@ export function ManageRolesScreen({
   const selectedRoles = groups.flatMap(g => g.roles).filter(r => roleInSelection(selection, r));
   const selectedCount = selected.size;
   // Fill & Book (X) in the bulk banner: the selected roles that are not booked / confirmed and have a suggested WM
-  const fillBookRoles = selectedRoles.filter(r => !isBookedState(r) && suggestedFor(r).length > 0);
+  const isFillable = (r: RoleRow) => !isBookedState(r) && suggestedFor(r).length > 0;
+  const fillBookRoles = selectedRoles.filter(isFillable);
+  // Fill & Book: only roles that are not confirmed or booked and have a suggested WM. Each one becomes Booked, and its suggested WM becomes its booked WM (for the hours it requests)
+  const fillRoles = (rs: RoleRow[]) => {
+    const ok = rs.filter(isFillable);
+    if (!ok.length) return [];
+    const hours = (r: RoleRow) => weekLabels.reduce((n, _, w) => n + (ownHoursOf(r, w, hoursEdits) ?? 0), 0);
+    setFilledBy(prev => ({ ...prev, ...Object.fromEntries(ok.map(r => [r.id, { name: suggestedFor(r)[0].name, hours: hours(r) }])) }));
+    return ok;
+  };
   // What "tag engagements" tags: the picked engagements, or (roles selected) the engagements those roles belong to
   const taggedEngagements = mode === "role" ? [...new Set(selectedRoles.map(r => r.engagement).filter((e): e is string => !!e))] : [...selected];
 
@@ -1697,6 +1716,7 @@ export function ManageRolesScreen({
     } else if (action === "tag") {
       setTagTarget("roles"); setTagRoleIds([role.id]); setTagPrefill(undefined); setTagging(true);
     }
+    if (action === "fill-book") { const ok = fillRoles([role]); if (ok.length) onFillBook?.({ roleIds: ok.map(r => r.id) }); }   // does nothing on a confirmed or booked role
     onRowAction?.({ action, roleId: role.id });
   };
 
@@ -1737,7 +1757,7 @@ export function ManageRolesScreen({
                     </Tooltip>
                   )),
                     // Last place: a ghost text button with the number of roles it applies to (disabled at 0)
-                    <Button key="fill-book" kind="ghost" size="regular" disabled={fillBookRoles.length === 0} onClick={() => onFillBook?.({ roleIds: fillBookRoles.map(r => r.id) })}>Fill &amp; Book ({fillBookRoles.length})</Button>,
+                    <Button key="fill-book" kind="ghost" size="regular" disabled={fillBookRoles.length === 0} onClick={() => { const ok = fillRoles(fillBookRoles); onFillBook?.({ roleIds: ok.map(r => r.id) }); }}>Fill &amp; Book ({fillBookRoles.length})</Button>,
                   ]}
                 />
               </div>
@@ -1792,8 +1812,8 @@ export function ManageRolesScreen({
               All roles saved
             </span>
           ) : undefined}
-          // While the bulk banner is showing (rows selected) the footer's Fill & Book is disabled: the bulk actions apply to the selection first. The DTT editor's Save stays on.
-          rightActions={[{ label: showAvailability ? `${saveLabel} (${rolesWithSuggestion})` : saveLabel, variant: "primary", onClick: onSave, disabled: selectable && selected.size > 0 && rowActions !== "dtt" }]}
+          // The footer's Fill & Book is disabled while the bulk banner is showing (rows selected: the bulk actions apply to the selection first) and while no role can be filled (every role is confirmed or booked). The DTT editor's Save stays on.
+          rightActions={[{ label: showAvailability ? `${saveLabel} (${rolesWithSuggestion})` : saveLabel, variant: "primary", onClick: rowActions === "dtt" || !showAvailability ? onSave : () => { const ok = fillRoles(groups.flatMap(g => g.roles)); if (ok.length) onFillBook?.({ roleIds: ok.map(r => r.id) }); onSave?.(); }, disabled: rowActions === "dtt" ? false : (selectable && selected.size > 0) || (showAvailability && rolesWithSuggestion === 0) }]}
         />
       </div>
 

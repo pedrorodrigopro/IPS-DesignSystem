@@ -29,6 +29,10 @@
 .vertical {
   flex-direction: column;
   width: 175px;
+
+  // fillWidth: as wide as the container instead of 175px
+  &.fillWidth { width: 100%; }
+  &.fillWidth .tabFillWidth { flex: none; justify-content: flex-start; }
 }
 
 // ── Tab item (Tab regular new — 5726:39488) ───────────────────────────────────
