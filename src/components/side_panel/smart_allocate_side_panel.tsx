@@ -114,13 +114,16 @@ function PortalDropdown({ pos, open, onClose, children, align = "left" }: {
   children: React.ReactNode;
   align?:  "left" | "right";
 }) {
-  // Close on outside mousedown — defer one tick so opener click doesn't immediately close
+  const ref = useRef<HTMLDivElement>(null);
+  // Close on outside mousedown — defer one tick so opener click doesn't immediately close.
+  // A mousedown inside the dropdown must not close it: it would unmount the items before their click fires.
   useEffect(() => {
     if (!open) return;
     let active = false;
     const timer = setTimeout(() => { active = true; }, 0);
     const handler = (e: MouseEvent) => {
       if (!active) return;
+      if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
       onClose();
     };
     document.addEventListener("mousedown", handler);
@@ -133,7 +136,7 @@ function PortalDropdown({ pos, open, onClose, children, align = "left" }: {
   if (!open) return null;
 
   return ReactDOM.createPortal(
-    <div style={{
+    <div ref={ref} style={{
       position:  "absolute",
       top:       pos.top,
       left:      pos.left,
