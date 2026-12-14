@@ -655,6 +655,9 @@ export declare type EmptyVacancy = {
     id: string;
 };
 
+/** Engagements section, in grid order (4 per row) */
+export declare const ENGAGEMENT_FILTER_FIELDS: ProjectsFilterField[];
+
 export declare type EngagementGroup = {
     id: string;
     name: string;
@@ -697,6 +700,8 @@ export declare type EngagementSidePanelProps = {
     onClose: () => void;
     data: EngagementSidePanelData;
 };
+
+declare type FieldKind = "select" | "date" | "yesno" | "check";
 
 export declare function FiltersApplied({ filters, onRemove, onClearAll, label, className, }: FiltersAppliedProps): default_2.JSX.Element | null;
 
@@ -1037,6 +1042,8 @@ export declare type NavItem = {
     icon: IconName;
     label: string;
 };
+
+export declare const NO_PROJECTS_FILTERS: ProjectsFiltersValue;
 
 export declare type NotificationAction = {
     label: string;
@@ -1535,6 +1542,56 @@ export declare type ProgressRadialProps = {
     className?: string;
 };
 
+export declare type ProjectsFilterField = {
+    id: string;
+    label: string;
+    kind: FieldKind;
+};
+
+/** The filters applied as "field: value" pairs, for a Filters applied row (only the Roles ones while the Roles switch is on) */
+export declare function projectsFilterPills(v: ProjectsFiltersValue, options?: Record<string, DropdownItem[]>): {
+    id: string;
+    field: string;
+    value: string;
+}[];
+
+export declare function ProjectsFiltersSidePanel({ open, onClose, value, onApply, onLive, options, liveFields, onUnavailable, savedFilters, onRemoveSaved, onShareSaved, onSave, width, }: ProjectsFiltersSidePanelProps): default_2.JSX.Element;
+
+export declare type ProjectsFiltersSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    /** What is applied now (every opening starts from it) */
+    value?: ProjectsFiltersValue;
+    /** Apply was clicked */
+    onApply: (value: ProjectsFiltersValue) => void;
+    /** With Auto refresh on: every change, as it is made */
+    onLive?: (value: ProjectsFiltersValue) => void;
+    /** Options per field id, replacing the sample ones (e.g. { "role.targetAllocation": [{ id: "2026", label: "2026" }] }) */
+    options?: Record<string, DropdownItem[]>;
+    /** Field ids that work. The others do not open; `onUnavailable` is called instead. Default: all of them. */
+    liveFields?: string[];
+    onUnavailable?: (fieldId: string) => void;
+    /** Saved filters accordion */
+    savedFilters?: SavedFilter[];
+    onRemoveSaved?: (id: string) => void;
+    onShareSaved?: (id: string) => void;
+    /** "Save filters" was clicked with this draft */
+    onSave?: (value: ProjectsFiltersValue) => void;
+    /** Panel width in px (default: 1120, or the window minus 60) */
+    width?: number;
+};
+
+export declare type ProjectsFiltersValue = {
+    /** Search box of the Engagements section */
+    engagementTerm: string;
+    /** The Roles switch: off = the role fields are disabled and do not filter */
+    rolesOn: boolean;
+    /** Search box of the Roles section */
+    roleTerm: string;
+    /** Field id → picked option ids ("engagement.<field>" / "role.<field>") */
+    fields: Record<string, string[]>;
+};
+
 export declare type PrototypeFlow = {
     id: string;
     label: string;
@@ -1651,6 +1708,9 @@ export declare type RelabelItem = {
 export declare type ReportStatusType = "ready" | "no-data" | "failed" | "pending" | "in-progress";
 
 export declare type ResourcingStep = "not-shortlisted" | "shortlisted" | "shortlisted-reviewer" | "accepted-invite" | "invited" | "accepted-fillbook" | "booked" | "filled" | "declined";
+
+/** Roles section, in grid order (4 per row) */
+export declare const ROLE_FILTER_FIELDS: ProjectsFilterField[];
 
 export declare type RoleCard = {
     id: string;
@@ -2023,7 +2083,7 @@ export declare type SuggestSidePanelProps = {
     onDone?: (suggested: SuggestCandidate[]) => void;
 };
 
-export declare function Switch({ checked, defaultChecked, onChange, label, showLabel, layout, disabled, id: providedId, className, }: SwitchProps): default_2.JSX.Element;
+export declare function Switch({ checked, defaultChecked, onChange, label, showLabel, layout, labelStyle, disabled, id: providedId, className, }: SwitchProps): default_2.JSX.Element;
 
 export declare type SwitchLayout = "vertical" | "horizontal-left" | "mobile-full";
 
@@ -2034,6 +2094,8 @@ export declare type SwitchProps = {
     label?: string;
     showLabel?: boolean;
     layout?: SwitchLayout;
+    /** Label text style: regular (Body) or selected (Body selected, bold) */
+    labelStyle?: "regular" | "selected";
     disabled?: boolean;
     id?: string;
     className?: string;
