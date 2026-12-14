@@ -267,6 +267,8 @@ export type LeftRowData = {
   table: FieldValue[];
   /** The row has a menu (⋮) */
   hasMenu?: boolean;
+  /** The menu button (⋮) was clicked: the host opens its menu at the button */
+  onMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 };
 
 export type TableLayout = {
@@ -276,6 +278,8 @@ export type TableLayout = {
   titleLabel: string;
   /** The view's root row type: rows of any other type are nested levels, which show each field's label under its value */
   rootKind: RowKind;
+  /** The sort select of the header (default: the `sort` the header is given) */
+  sortNode?: React.ReactNode;
   /** Left panel scrolled sideways by this much (the header follows) */
   scrollX: number;
   onScrollX: (x: number) => void;
@@ -371,7 +375,7 @@ export function LeftRow({ row, leftWidth, tbl }: { row: LeftRowData; leftWidth: 
       })}
       <MenuCell bg={bg} shadow={cols > 0}>
         {row.hasMenu && (
-          <button aria-label="Row menu" style={{ width: 24, height: 24, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-blue-2)", flexShrink: 0 }}>
+          <button aria-label="Row menu" onClick={row.onMenu} style={{ width: 24, height: 24, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-blue-2)", flexShrink: 0 }}>
             <Icon name="menu-vertical" size={14} />
           </button>
         )}
@@ -427,7 +431,7 @@ export function LeftHeader({
     <div data-left-header style={{ width: leftWidth, flexShrink: 0, display: "flex", flexDirection: "column" }}>
       <div style={{ flex: 1, minHeight: 40, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "0 8px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-          <span style={{ display: "inline-block", width: "max-content" }}>{sort}</span>
+          <span style={{ display: "inline-block", width: "max-content" }}>{tbl.sortNode ?? sort}</span>
           <span style={{ ...labelCss, whiteSpace: "nowrap", flexShrink: 0 }}>{count}</span>
         </div>
         <Button kind="icon" size="regular" title="Table properties" onClick={tbl.onOpenProperties}><Icon name="table" size={16} /></Button>

@@ -60,6 +60,14 @@
   }
 }
 
+// Actions dropdown: an item that does not apply right now
+.itemDisabled {
+  cursor: default;
+  opacity: 0.5;
+
+  &:hover { background-color: transparent; }
+}
+
 // Action items with a leading icon: the icon stays on the first line, the label can wrap
 .itemWithIcon {
   align-items: flex-start;

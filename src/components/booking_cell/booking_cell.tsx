@@ -25,6 +25,13 @@ import classNames from "classnames";
 
 export type BookingCellCategory = "blue" | "red" | "purple" | "empty";
 export type BookingCellState    = "default" | "read-only";
+/**
+ * Where the cell sits:
+ *  default     the grid cell (white, left border)
+ *  role        on a role's coloured band (the role pill's colour behind it): transparent cell, the number in a white box (still editable)
+ *  engagement  on an engagement's coloured band: transparent cell, read-only white number without a box
+ */
+export type BookingCellTone = "default" | "role" | "engagement";
 
 export type BookingCellProps = {
   /** Numeric value displayed in the cell */
@@ -35,6 +42,17 @@ export type BookingCellProps = {
   readOnly?: boolean;
   /** Show red deadline marker at bottom */
   deadline?: boolean;
+  /** Cell on a role / engagement coloured band (see BookingCellTone). Default: "default". */
+  tone?: BookingCellTone;
+  /**
+   * The quiet field look (always the case on a band): the number sits in a field that is visible at rest, a shade lighter on hover and outlined in blue while editing.
+   * With a category dot the cell has two areas: the field on top (edits the hours) and the whole bottom part with the dot, which can be a button of its own (onDotClick).
+   */
+  quiet?: boolean;
+  /** Quiet cells: the bottom part (the category dot area) is clickable: it gets a hover effect and calls this */
+  onDotClick?: () => void;
+  /** Tooltip of the dot area when it is clickable (default "Open booking") */
+  dotTitle?: string;
   /** Called when value changes */
   onChange?: (value: number) => void;
   className?: string;
@@ -54,9 +72,14 @@ export function BookingCell({
   category = "empty",
   readOnly = false,
   deadline = false,
+  tone = "default",
+  quiet: quietProp = false,
+  onDotClick,
+  dotTitle = "Open booking",
   onChange,
   className,
 }: BookingCellProps) {
+  const quiet = quietProp || tone !== "default";
   const [hovered,  setHovered]  = useState(false);
   const [focused,  setFocused]  = useState(false);
   const [editing,  setEditing]  = useState(false);
@@ -72,6 +95,50 @@ export function BookingCell({
   const handleKey = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLElement).blur();
   };
+
+  if (quiet) {
+    return (
+      <div className={classNames(css.cell, css.quiet, readOnly && css.readOnly, deadline && css.deadline, tone === "role" && css.toneRole, tone === "engagement" && css.toneEngagement, className)}>
+        {/* Top: the hours field */}
+        <div className={css.top}>
+          <div
+            className={classNames(css.input, focused && css.inputFocused, !value && !focused && css.inputEmpty)}
+            onClick={!readOnly && !editing ? handleFocus : undefined}
+          >
+            {editing && !readOnly ? (
+              <input
+                className={css.inputEl}
+                value={inputVal}
+                autoFocus
+                onFocus={e => e.target.select()}
+                onChange={e => setInputVal(e.target.value)}
+                onBlur={handleBlur}
+                onKeyDown={handleKey}
+              />
+            ) : (
+              <span className={css.inputValue} onClick={handleFocus} tabIndex={readOnly ? -1 : 0} onFocus={handleFocus}>{value ?? ""}</span>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom: the category dot and everything around it, a button of its own when onDotClick is given */}
+        {category !== "empty" && (
+          <div
+            className={classNames(css.bottom, onDotClick && css.bottomClickable)}
+            data-dot-zone
+            role={onDotClick ? "button" : undefined}
+            tabIndex={onDotClick ? 0 : undefined}
+            title={onDotClick ? dotTitle : undefined}
+            aria-label={onDotClick ? dotTitle : undefined}
+            onClick={onDotClick}
+            onKeyDown={onDotClick ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onDotClick(); } } : undefined}
+          >
+            <div className={css.dot} style={{ background: CATEGORY_COLORS[category] }} />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

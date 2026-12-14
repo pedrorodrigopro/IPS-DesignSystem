@@ -21,6 +21,8 @@ export type DropdownItem = {
   subLabel?: string;
   /** Actions dropdown only: icon before the label (16px). The label may then wrap onto more lines, the icon stays on the first one. */
   icon?: IconName;
+  /** Actions dropdown only: greyed out and not clickable (e.g. an action that does not apply right now) */
+  disabled?: boolean;
 };
 
 // ── Actions dropdown ──────────────────────────────────────────────────────────
@@ -39,7 +41,8 @@ export const DropdownActions = ({ items, onSelect, className }: DropdownActionsP
         <button
           key={item.id}
           type="button"
-          className={classNames(css.item, { [css.itemWithIcon]: !!item.icon })}
+          className={classNames(css.item, { [css.itemWithIcon]: !!item.icon, [css.itemDisabled]: item.disabled })}
+          disabled={item.disabled}
           onClick={() => onSelect(item.id)}
         >
           {item.icon && <Icon name={item.icon} size={16} className={css.itemIcon} />}
@@ -61,13 +64,31 @@ export type DropdownSelectionProps = {
   items: DropdownItem[];
   selectedId?: string;
   onSelect: (id: string) => void;
+  /** A search box on top filters the items by their label (default: off) */
+  searchable?: boolean;
   className?: string;
 };
 
-export const DropdownSelection = ({ items, selectedId, onSelect, className }: DropdownSelectionProps) => (
+export const DropdownSelection = ({ items, selectedId, onSelect, searchable = false, className }: DropdownSelectionProps) => {
+  const [query, setQuery] = useState("");
+  const shown = searchable ? items.filter(i => i.label.toLowerCase().includes(query.toLowerCase())) : items;
+  return (
   <div className={classNames(css.card, className)}>
+    {searchable && (
+      <div className={css.searchRow}>
+        <input
+          type="search"
+          className={css.searchInput}
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search"
+        />
+        <Icon name="search" size={16} className={css.searchIcon} />
+      </div>
+    )}
     <div className={css.list}>
-      {items.map((item) => {
+      {shown.map((item) => {
         const isSelected = item.id === selectedId;
         return (
           <button
@@ -91,7 +112,8 @@ export const DropdownSelection = ({ items, selectedId, onSelect, className }: Dr
       })}
     </div>
   </div>
-);
+  );
+};
 
 // ── Visual-only checkbox box (no label, no input — for use inside buttons) ────
 const VisualCheckbox = ({ checked, indeterminate }: { checked: boolean; indeterminate?: boolean }) => (

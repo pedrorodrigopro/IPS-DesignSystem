@@ -55,6 +55,62 @@ export const ProjectsEngagementsGanttScreenPanels: Story = {
   render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours tableProperties={HOURS_TABLE_PROPERTIES} screenPanels />,
 };
 
+export const ProjectsEngagementsGanttColouredCells: Story = {
+  name: "Projects / Engagements / Gantt — screen panels, coloured cells",
+  parameters: { docs: { description: { story:
+    "The screen-panels story with coloured cells on: it opens on the Gantt; switching to a Grid view (view selector at the top right) shows the engagements' and roles' hours on bands in their pill colours." } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours coloredCells fixMisalignments rowMenus cellFill quietCells tableProperties={HOURS_TABLE_PROPERTIES} screenPanels />,
+};
+
+export const ProjectsEngagementsGridColouredCells: Story = {
+  name: "Projects / Engagements / Grid — coloured cells",
+  parameters: { docs: { description: { story:
+    "Experiment: in the hour cells (Daily / Weekly / Monthly), the hours of an engagement and of a role sit on a band in the colour of their pill (engagement-booked, role-booked or role-partial by the role's state), " +
+    "as in the Gantt. Role cells keep the editable number, now in a white box; engagement cells are read-only: a white number, no box. Profile rows are unchanged." } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="grid" editableHours coloredCells tableProperties={HOURS_TABLE_PROPERTIES} screenPanels />,
+};
+
+// Fix misalignments: a role that asks for more hours than are booked (BA), and one booked above its request (Dev)
+const wk = (h: number, from: number, to: number) => Array.from({ length: 26 }, (_, w) => (w >= from && w < to ? h : 0));
+const FIX_ENGAGEMENTS: EngagementEntry[] = [{
+  id: "f1", name: "Project Atlas", state: "new", resourcingBy: "30-10-2026", assignee: "Fake Surname", dueDays: "30 days", startDate: "31-08-2026", rolesBooked: "2/2 Roles booked",
+  roles: [
+    { id: "f1r1", name: "BA (Role 2)", state: "confirmed", roleId: "415100", expiry: "30-10-2026", assignee: "-", weekHours: wk(40, 0, 10),
+      bookings: [{ name: "Charlie Parker", hours: "240h booked", weekHours: wk(40, 0, 6) }] },
+    { id: "f1r2", name: "Dev (Role 1)", state: "confirmed", roleId: "415101", expiry: "30-10-2026", assignee: "-", weekHours: wk(24, 0, 6),
+      bookings: [{ name: "Mary Lee", hours: "160h booked", weekHours: wk(40, 0, 4) }] },
+  ],
+}];
+
+export const ProjectsEngagementsGridFixMisalignments: Story = {
+  name: "Projects / Engagements / Grid — fix misalignments",
+  parameters: { docs: { description: { story:
+    "Click the misalignment icon of BA (Role 2) (it asks for 400h, 240h are booked) to open the Misalignments panel: it has a Fix button (Close | Fix). Fix opens the “Fix misalignments” modal over an overlay (Figma Missing hours challenge, Fix modal). " +
+    "Adjust Role's availability rules: the role's requested hours become the booked hours. Adjust bookings: the missing hours are booked for the person already booked (their booking is topped up) or for a different person from Shortlist, Matches or All resources (a new booking row). " +
+    "Dev (Role 1) is booked above its request in some weeks and short in others: Adjust bookings only fills the short weeks (the modal says how many hours and that the weeks above the request stay as they are). Same hours model as the Gantt story: everything follows (cells, Delta, pills, misalignment icons)." } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="grid" editableHours fixMisalignments coloredCells engagements={FIX_ENGAGEMENTS} initialExpanded={{ engagements: ["f1"], roles: ["f1r1", "f1r2"] }} tableProperties={HOURS_TABLE_PROPERTIES} />,
+};
+
+export const ProjectsEngagementsGanttRowMenus: Story = {
+  name: "Projects / Engagements / Gantt — row menus, cell fill",
+  parameters: { docs: { description: { story:
+    "Row menus: the ⋮ of an engagement, a role and a profile opens its actions (Create Booking opens the Booking panel; Pin this project to the top; Show in Workforce tab; Select all bookings within, in the Grid). " +
+    "“Show all bookings from this Workforce Member” expands the profile row with the person's other bookings, each pill with an eye icon that hides it; the eye in the profile's tile hides them all, the arrows scroll to the previous / next booking. " +
+    "On an engagement or a role it expands every person booked to it. A profile also has “Reassign all bookings to...”: the Reassign booking panel (bulk); the person's bookings go to whoever is picked. " +
+    "Grid views: press on an hour cell and drag to fill the covered cells with its value (blue outline); Ctrl/Cmd+C copies the selection, Ctrl/Cmd+V pastes it at the selected cell, Delete clears it, Escape drops it." } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="gantt" editableHours coloredCells fixMisalignments rowMenus cellFill quietCells tableProperties={HOURS_TABLE_PROPERTIES} screenPanels />,
+};
+
+export const ProjectsEngagementsGridQuietCells: Story = {
+  name: "Projects / Engagements / Grid — quiet cells, booking panel",
+  parameters: { docs: { description: { story:
+    "Quiet hour cells. The number sits in a field that is visible at rest: on a role's band a translucent field (lighter on hover, white with a blue border while editing), on white a white field with a quiet border (neutral fill on hover, blue border while editing); " +
+    "an engagement's number is read-only, white, right aligned, with no field and no hover. A booking cell has two areas: the field on top edits the hours; the bottom part with the category dot highlights on hover and opens the Booking side panel " +
+    "of that booking: person, role, engagement, its hours as availability rules (one per run of weeks with the same hours, opening on the week that was clicked), category, title, notes and history. " +
+    "The panel's Edit icon switches it to the edit form; Clone adds the same booking again, Reassign opens the Reassign booking panel, Remove clears the booking's hours." } } },
+  render: () => <BookingEngineScreen view="engagements" calendar="grid" editableHours coloredCells fixMisalignments rowMenus cellFill quietCells tableProperties={HOURS_TABLE_PROPERTIES} screenPanels />,
+};
+
 export const ProjectsRolesGantt: Story = {
   name: "Projects / Roles / Gantt",
   parameters: { docs: { description: { story: HOURS_DOC } } },

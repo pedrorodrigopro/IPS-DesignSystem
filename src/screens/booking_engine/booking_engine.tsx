@@ -21,7 +21,7 @@
 //   Gantt area:  white bg div, overflow hidden
 //   Bottom bar:  white bg + upward shadow (Actions sticky-screen pattern)
 
-import { useState, useRef, useCallback, useEffect, createContext, useContext } from "react";
+import { useState, useRef, useCallback, useEffect, createContext, useContext, Fragment } from "react";
 
 import { Navbar }       from "../../components/navbar/navbar";
 import { Header }       from "../../components/header/header";
@@ -52,6 +52,13 @@ import type { WFState } from "../../components/pill/pill";
 import { TablePropertiesSidePanel } from "../../components/side_panel/table_properties_side_panel";
 import { BookingEnginePreferencesSidePanel, DEFAULT_BOOKING_ENGINE_PREFERENCES } from "../../components/side_panel/booking_engine_preferences_side_panel";
 import { RolePanel } from "../role/role_panel";
+import { FixMisalignmentsModal } from "./fix_misalignments_modal";
+import { SortSelect, sortOptions, sortProjects, sortWorkforce, orderRoles, defaultSort } from "./sort";
+import type { RowOrder } from "./sort";
+import { ReassignSidePanel } from "../../components/side_panel/reassign_side_panel";
+import { BookingSidePanel } from "../../components/side_panel/booking_side_panel";
+import { DropdownActions } from "../../components/dropdown/dropdown";
+import type { DropdownItem } from "../../components/dropdown/dropdown";
 import { EngagementPanel } from "../engagement/engagement_panel";
 import type { BookingEnginePreferences } from "../../components/side_panel/booking_engine_preferences_side_panel";
 import {
@@ -60,7 +67,7 @@ import {
 } from "./table_fields";
 import type { LeftRowData, RowKind, TableFieldsConfig, TableLayout } from "./table_fields";
 import { TimelineHeader, ganttHeaderModel, groupMonths, p2, TIMELINE_DAYS, useTimeline, weekLabelMonday, addDays } from "./timeline";
-import { applyHours, bookingHoursKey, roleHoursKey, roleModel, sumHours } from "./hours_model";
+import { applyHours, bookingHoursKey, roleHoursKey, roleModel, sumHours, weeklyFromPills } from "./hours_model";
 import type { HoursEdits } from "./hours_model";
 import type { HeaderMode, MonthSpan } from "./timeline";
 
@@ -171,8 +178,13 @@ const GANTT_COL_DEFAULT = 48;           // px per day: 28 days on a 1440px scree
 // Vertical lines every `u` px (the last px of each column)
 const gridLines = (u: number) => `repeating-linear-gradient(90deg, transparent 0, transparent ${u - 1}px, var(--palette-neutral-0) ${u - 1}px, var(--palette-neutral-0) ${u}px)`;
 
-function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, dashed }: {
+function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, dashed, otherBookings, onHide, borderless }: {
   height?: number;
+  /** The pills are other bookings of the person: each shows the eye icon, which hides that booking (onHide) */
+  otherBookings?: boolean;
+  onHide?: () => void;
+  /** No bottom line (the row continues the one above) */
+  borderless?: boolean;
   pills?: { category: BookingPillCategory; label: string; hours?: string; startCol: number; spanCols: number }[];
   colW?: number;
   /** px between the vertical lines: one day, or one week when the header shows weeks */
@@ -186,7 +198,7 @@ function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, das
   const cw = colW ?? GANTT_COL_DEFAULT;
   const totalW = cw * totalCols;
   return (
-    <div style={{ position: "relative", height, borderBottom: "1px solid var(--palette-neutral-0)", display: "flex", width: totalW, minWidth: totalW, backgroundImage: gridLines(gridUnit ?? cw) }}>
+    <div style={{ position: "relative", height, borderBottom: borderless ? "none" : "1px solid var(--palette-neutral-0)", display: "flex", width: totalW, minWidth: totalW, backgroundImage: gridLines(gridUnit ?? cw) }}>
       {/* Misalignment: a dashed orange outline over the weeks of this booking that differ from what the role requests */}
       {dashed && dashedRuns(dashed).map(r => (
         <div key={`d${r.start}`} style={{ position: "absolute", left: r.start * 7 * cw, width: r.len * 7 * cw, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
@@ -204,6 +216,7 @@ function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, das
         }}>
           <BookingPill
             category={pill.category}
+            otherBookings={otherBookings} onOtherBookingsClick={otherBookings ? onHide : undefined}
             // Engagement pills show no text; role pills show the role title and requested hours; booking pills show the person and hours
             label={
               pill.category === "engagement-booked" ||
@@ -228,40 +241,111 @@ function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, das
 
 // ── Weekly / Monthly: the hours of a row as cells ──────────────────────────────
 
+/** The hours of a row as the columns of the calendar: a cell per week (Weekly), per working day (Daily: a week's hours spread over Monday to Friday) or per month (the sum of its weeks) */
+function colsOf(row: FlatRow, scale: "daily" | "weekly" | "monthly", monthGroups: { start: number; n: number }[]): number[] {
+  const weeks = TIMELINE_DAYS / 7;
+  const values = Array.from({ length: weeks }, (_, w) => row.cells?.values[w] ?? 0);
+  return scale === "weekly" ? values
+    : scale === "daily" ? Array.from({ length: TIMELINE_DAYS }, (_, d) => (d % 7 < 5 ? Math.round(values[Math.floor(d / 7)] / 5 * 10) / 10 : 0))
+    : monthGroups.map(g => values.slice(g.start, g.start + g.n).reduce((a, b) => a + b, 0));
+}
+/** Typing `n` into column `i`: puts it into the week array (a day's hours apply to the five working days of its week; a month's value spreads over the month's weeks) */
+function setCol(next: number[], scale: "daily" | "weekly" | "monthly", monthGroups: { start: number; n: number }[], i: number, n: number) {
+  if (scale === "weekly") next[i] = n;
+  else if (scale === "daily") next[Math.floor(i / 7)] = Math.round(n * 5);
+  else {
+    const g = monthGroups[i], base = Math.floor(n / g.n), rem = n - base * g.n;
+    for (let j = 0; j < g.n; j++) next[g.start + j] = base + (j < rem ? 1 : 0);
+  }
+}
+
+/** Selected hour cells: the rows (calendar row indexes, not always next to each other) and the first / last column */
+type CellSel = { rows: number[]; c0: number; c1: number };
+type FillUi = {
+  sel: CellSel | null;          // the outlined cells: the drag in progress, or the selection after it
+  copied: CellSel | null;       // dashed outline after Copy
+  onDown: (r: number, c: number) => void;
+  onEnter: (r: number, c: number) => void;
+};
+const FILL_BLUE = "var(--palette-primary-0)";
+function edgesOf(sel: CellSel | null, r: number, c: number) {
+  if (!sel || !sel.rows.includes(r) || c < sel.c0 || c > sel.c1) return null;
+  return { top: !sel.rows.includes(r - 1), bottom: !sel.rows.includes(r + 1), left: c === sel.c0, right: c === sel.c1 };
+}
+
 /** One row of the Weekly / Monthly calendar: a BookingCell per week (or per month, the sum of its weeks). Typing in a month cell spreads the value over the month's weeks. */
-function HoursCellsRow({ row, height, scale, colW, monthGroups, onEdit }: {
+function HoursCellsRow({ row, height, scale, colW, monthGroups, onEdit, colored, ri, ui, quiet, onBooking }: {
   row: FlatRow; height: number; scale: "daily" | "weekly" | "monthly"; colW: number;
   monthGroups: { start: number; n: number }[];
   onEdit: (edit: NonNullable<RowCells["edit"]>, weeks: number[]) => void;
+  /** Engagement and role rows: the hours sit on a band in their pill's colour (BookingPill), with the cells' tone to match */
+  colored?: boolean;
+  /** Drag fill / copy / paste: the row's index in the calendar and the selection state (off when undefined) */
+  ri?: number; ui?: FillUi;
+  /** Quiet field look; the dot area of a booking cell opens that booking (onBooking: its week index) */
+  quiet?: boolean;
+  onBooking?: (edit: NonNullable<RowCells["edit"]>, week: number) => void;
 }) {
   const weeks = TIMELINE_DAYS / 7;
   const cells = row.cells;
   const values = Array.from({ length: weeks }, (_, w) => cells?.values[w] ?? 0);
-  // Daily: a week's hours are spread over its five working days (Monday to Friday); a weekend cell is empty and read-only
-  const cols = scale === "weekly" ? values
-    : scale === "daily" ? Array.from({ length: TIMELINE_DAYS }, (_, d) => (d % 7 < 5 ? Math.round(values[Math.floor(d / 7)] / 5 * 10) / 10 : 0))
-    : monthGroups.map(g => values.slice(g.start, g.start + g.n).reduce((a, b) => a + b, 0));
+  const cols = colsOf(row, scale, monthGroups);
   const commit = (i: number, n: number) => {
     if (!cells?.edit) return;
     const next = [...values];
-    if (scale === "weekly") next[i] = n;
-    else if (scale === "daily") next[Math.floor(i / 7)] = Math.round(n * 5);   // a day's hours apply to the five working days of its week
-    else {
-      const g = monthGroups[i], base = Math.floor(n / g.n), rem = n - base * g.n;
-      for (let j = 0; j < g.n; j++) next[g.start + j] = base + (j < rem ? 1 : 0);
-    }
+    setCol(next, scale, monthGroups, i, n);
     onEdit(cells.edit, next);
   };
+  // Coloured cells: each run of cells with hours sits on a band in the colour of the row's pill (engagement-booked / role-booked / role-partial)
+  const tone = colored && cells?.pill && (row.kind === "engagement" || row.kind === "role") ? (row.kind as "engagement" | "role") : null;
+  const runs = tone ? dashedRuns(cols.map((v, i) => i).filter(i => cols[i] > 0)) : [];
+  const edge = (on: boolean, inset: string) => (on ? inset : null);
+  const outline = (e: NonNullable<ReturnType<typeof edgesOf>>, color: string) =>
+    [edge(e.top, `inset 0 2px 0 0 ${color}`), edge(e.bottom, `inset 0 -2px 0 0 ${color}`), edge(e.left, `inset 2px 0 0 0 ${color}`), edge(e.right, `inset -2px 0 0 0 ${color}`)].filter(Boolean).join(", ");
   return (
     <div style={{ position: "relative", display: "flex", height, width: cols.length * colW, borderBottom: "1px solid var(--palette-neutral-0)", background: row.bg ?? "white" }}>
-      {cols.map((v, i) => (
-        <div key={i} style={{ width: colW, flexShrink: 0, height: "100%", boxSizing: "border-box", borderRight: "1px solid var(--palette-neutral-0)" }}>
-          <BookingCell value={v || null} category={v > 0 ? cells?.category ?? "blue" : "empty"} readOnly={!cells?.edit || (scale === "daily" && i % 7 >= 5)} onChange={cells?.edit ? n => commit(i, n) : undefined} />
+      {tone && runs.map(r => (
+        <div key={`band${r.start}`} style={{ position: "absolute", left: r.start * colW, width: r.len * colW, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none" }}>
+          <BookingPill category={cells!.pill!} label="" />
         </div>
       ))}
+      {cols.map((v, i) => {
+        const sel = ui && ri !== undefined ? edgesOf(ui.sel, ri, i) : null;
+        const copied = ui && ri !== undefined ? edgesOf(ui.copied, ri, i) : null;
+        return (
+          <div
+            key={i}
+            data-hours-cell
+            onMouseDownCapture={ui && ri !== undefined ? e => {
+              if (e.button !== 0 || (e.target as HTMLElement).closest("[data-dot-zone]")) return;   // the dot area is a button of its own
+              // Not on the field: the press must not focus the cell (that would open its editor); a plain click still does, a drag selects
+              if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
+              ui.onDown(ri, i);
+            } : undefined}
+            onMouseEnter={ui && ri !== undefined ? () => ui.onEnter(ri, i) : undefined}
+            style={{ width: colW, flexShrink: 0, height: "100%", boxSizing: "border-box", position: "relative", isolation: "isolate", borderRight: tone && v > 0 ? "1px solid rgba(255,255,255,0.45)" : "1px solid var(--palette-neutral-0)" }}
+          >
+            <BookingCell
+              tone={tone && v > 0 ? tone : "default"} quiet={quiet} value={v || null} category={v > 0 ? cells?.category ?? "blue" : "empty"}
+              readOnly={!cells?.edit || (scale === "daily" && i % 7 >= 5)} onChange={cells?.edit ? n => commit(i, n) : undefined}
+              onDotClick={quiet && onBooking && cells?.edit?.kind === "booking" && v > 0 ? () => {
+                // The week of the cell (Daily: the week the day is in; Monthly: its first week with hours)
+                const g = monthGroups[i];
+                const week = scale === "weekly" ? i : scale === "daily" ? Math.floor(i / 7) : Math.max(g.start, values.findIndex((x, w) => w >= g.start && w < g.start + g.n && x > 0));
+                onBooking(cells.edit!, week);
+              } : undefined}
+            />
+            {sel && <div style={{ position: "absolute", inset: 0, pointerEvents: "none", background: "rgba(35, 88, 248, 0.08)", boxShadow: outline(sel, FILL_BLUE) }} />}
+            {copied && !sel && (
+              <div style={{ position: "absolute", inset: 0, pointerEvents: "none", borderStyle: "dashed", borderColor: FILL_BLUE, borderWidth: `${copied.top ? 2 : 0}px ${copied.right ? 2 : 0}px ${copied.bottom ? 2 : 0}px ${copied.left ? 2 : 0}px`, boxSizing: "border-box" }} />
+            )}
+          </div>
+        );
+      })}
       {/* Misalignment: a dashed outline over each run of weeks of this booking that differ from the role's requested hours (not on the Monthly scale: a month holds several weeks) */}
       {scale !== "monthly" && row.dashed && dashedRuns(row.dashed).map(r => (
-        <div key={`d${r.start}`} style={{ position: "absolute", left: r.start * (scale === "daily" ? 7 : 1) * colW, width: r.len * (scale === "daily" ? 7 : 1) * colW, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
+        <div key={`d${r.start}`} style={{ position: "absolute", left: r.start * (scale === "daily" ? 7 : 1) * colW, width: r.len * (scale === "daily" ? 7 : 1) * colW, top: 0, bottom: 0, display: "flex", padding: 1, boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
+          {/* The outline runs along the outer border of the cells (the whole row height), not across their field and dot */}
           <BookingPill category="misaligned" label="" />
         </div>
       ))}
@@ -480,18 +564,98 @@ function EngRow({
 // Expanding any engagement always aligns correctly.
 
 /** The hours of a row as calendar cells (Weekly / Monthly scale): one number per week. A role or booking can be edited. */
-type RowCells = { values: number[]; readOnly: boolean; category: BookingCellCategory; edit?: { kind: "role" | "booking"; roleId: string; bi?: number }; dashed?: number[] };
-type FlatRow = LeftRowData & { rightPills?: GanttPill[]; cells?: RowCells; dashed?: number[] };
+type RowCells = { values: number[]; readOnly: boolean; category: BookingCellCategory; pill?: BookingPillCategory; edit?: { kind: "role" | "booking"; roleId: string; bi?: number }; dashed?: number[] };
+/** Row menus + "show all bookings": what the row builders need from the screen (off when undefined) */
+type MenuTarget = { kind: "engagement" | "role" | "profile"; engId: string; roleId?: string; bi?: number };
+/** One of a person's other bookings, drawn under their row when "Show all bookings from this Workforce Member" is on */
+type ExtraBooking = { key: string; label: string; hours: string; hoursNum: number; category: BookingPillCategory; pills: GanttPill[]; values: number[] };
+type RowExtras = {
+  onMenu: (t: MenuTarget, e: React.MouseEvent<HTMLButtonElement>) => void;
+  /** Profile rows (`${roleId}:${bookingIndex}`) that show all the person's bookings */
+  showAll: Set<string>;
+  /** The person's other bookings (already without the hidden ones) */
+  othersOf: (profileKey: string, name: string, roleId: string) => ExtraBooking[];
+  onHideAll: (profileKey: string) => void;
+  onHideOther: (profileKey: string, extraKey: string) => void;
+  /** The arrows of the expanded profile: scroll the calendar to the previous / next booking */
+  onStep: (dir: -1 | 1, pills: GanttPill[]) => void;
+  pinned: Set<string>;
+};
+/** Height of each other booking under an expanded profile */
+const SUB_H = 50;
+type FlatRow = LeftRowData & {
+  rightPills?: GanttPill[]; cells?: RowCells; dashed?: number[];
+  /** Other bookings of the person, stacked under the row (the left tile grows to hold them) */
+  extras?: ExtraBooking[]; mainHeight?: number; onHideExtra?: (extraKey: string) => void;
+};
 const catOfBooking = (b: BookingEntry): BookingCellCategory => { const c = b.ganttPills?.[0]?.category; return c === "booking-red" ? "red" : c === "booking-purple" ? "purple" : "blue"; };
 const engCells = (eng: EngagementEntry): RowCells | undefined => (eng.roles.length && eng.roles.every(r => r.weekHours)
-  ? { values: Array.from({ length: Math.max(...eng.roles.map(r => r.weekHours!.length)) }, (_, w) => eng.roles.reduce((n, r) => n + (r.weekHours![w] ?? 0), 0)), readOnly: true, category: "empty" } : undefined);
-const roleCells = (role: RoleEntry): RowCells | undefined => (role.weekHours ? { values: role.weekHours, readOnly: false, category: "empty", edit: { kind: "role", roleId: role.id } } : undefined);
+  ? { values: Array.from({ length: Math.max(...eng.roles.map(r => r.weekHours!.length)) }, (_, w) => eng.roles.reduce((n, r) => n + (r.weekHours![w] ?? 0), 0)), readOnly: true, category: "empty", pill: "engagement-booked" } : undefined);
+const roleCells = (role: RoleEntry): RowCells | undefined => (role.weekHours ? { values: role.weekHours, readOnly: false, category: "empty", pill: rolePillCategory(role.state), edit: { kind: "role", roleId: role.id } } : undefined);
 const bookingCells = (role: RoleEntry, b: BookingEntry, bi: number): RowCells | undefined => (b.weekHours ? { values: b.weekHours, readOnly: false, category: catOfBooking(b), edit: { kind: "booking", roleId: role.id, bi }, dashed: b.misalignedWeeks } : undefined);
 
 const roleFields = (eng: EngagementEntry, role: RoleEntry, cfg: TableFieldsConfig) =>
   pickFields("role", roleValues({ id: role.id, name: role.name, state: role.state, roleId: role.roleId, expiry: role.expiry, assignee: role.assignee, dueDays: eng.dueDays, engagement: eng.name, resource: role.bookings[0]?.name, fields: role.fields }), cfg);
 const bookingFields = (b: BookingEntry, cfg: TableFieldsConfig) => pickFields("profile", profileValues({ name: b.name, fields: b.fields }), cfg);
 const leftProps = (kind: RowKind, f: { table: LeftRowData["table"]; inline: unknown[] }, hasMenu: boolean) => ({ kind, height: rowHeight(f.inline.length), table: f.table, hasMenu });
+
+/** The bookings of a role with their position in `role.bookings` (their key), in the sort order */
+const bookingsInOrder = (role: RoleEntry, order?: RowOrder): [BookingEntry, number][] =>
+  (order?.bookings?.[role.id] ?? role.bookings.map((_, i) => i)).map(i => [role.bookings[i], i]);
+
+/** A profile (booking) row of the Projects tab: used by the Engagements and the Roles view */
+function profileRow(
+  eng: EngagementEntry, role: RoleEntry, booking: BookingEntry, bi: number, key: string, indent: number,
+  cfg: TableFieldsConfig, onMisalignment?: (roleId: string) => void, onOverbooking?: (roleId: string, bookingIndex: number) => void, rx?: RowExtras,
+): FlatRow {
+  const bf = bookingFields(booking, cfg);
+  const pkey = `${role.id}:${bi}`;
+  const expanded = !!rx?.showAll.has(pkey);
+  const extras = expanded && rx ? rx.othersOf(pkey, booking.name, role.id) : [];
+  const base = leftProps("profile", bf, !!rx);
+  const mainPills = bookingPills(booking);
+  const total = (parseFloat(booking.hours) || 0) + extras.reduce((n, x) => n + x.hoursNum, 0);
+  return {
+    key, ...base,
+    height: base.height + extras.length * SUB_H, mainHeight: base.height, extras,
+    onMenu: rx ? e => rx.onMenu({ kind: "profile", engId: eng.id, roleId: role.id, bi }, e) : undefined,
+    onHideExtra: rx ? xk => rx.onHideOther(pkey, xk) : undefined,
+    bg: "var(--palette-neutral-2)",
+    indent,
+    rightPills: mainPills, cells: bookingCells(role, booking, bi), dashed: booking.misalignedWeeks,
+    leftContent: (
+      <Row gap={6} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
+        {/* Profile icon — primary text colour, top-aligned */}
+        <Icon name="profile" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginTop: 2 }} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <Row gap={4}>
+            <span style={{ ...body, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{booking.name}</span>
+            {booking.warning && <Icon name="warning" size={14} style={{ color: "var(--palette-orange-1)" }} />}
+            {expanded && rx && (
+              <button aria-label="Hide the other bookings" title="Hide the other bookings" onClick={() => rx.onHideAll(pkey)} style={{ marginLeft: "auto", display: "flex", border: "none", background: "none", padding: 2, cursor: "pointer", color: "var(--palette-blue-0)", flexShrink: 0 }}>
+                <Icon name="shown" size={14} />
+              </button>
+            )}
+          </Row>
+          <div style={{ display: "flex", alignItems: "center" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {booking.misaligned || booking.overbooking
+                ? <SubLine misaligned={booking.misaligned} onMisalignment={role.misalignment && onMisalignment ? () => onMisalignment(role.id) : undefined} overbooked={!!booking.overbooking} onOverbooking={onOverbooking ? () => onOverbooking(role.id, bi) : undefined}>{expanded ? `${total}h booked` : booking.hours}</SubLine>
+                : <div style={labelCss}>{expanded ? `${total}h booked` : booking.hours}</div>}
+            </div>
+            {expanded && rx && (
+              <span style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+                <button aria-label="Previous booking" title="Previous booking" onClick={() => rx.onStep(-1, [...(mainPills ?? []), ...extras.flatMap(x => x.pills)])} style={{ display: "flex", border: "none", background: "none", padding: 2, cursor: "pointer", color: "var(--palette-blue-0)" }}><Icon name="arrow-left" size={14} /></button>
+                <button aria-label="Next booking" title="Next booking" onClick={() => rx.onStep(1, [...(mainPills ?? []), ...extras.flatMap(x => x.pills)])} style={{ display: "flex", border: "none", background: "none", padding: 2, cursor: "pointer", color: "var(--palette-blue-0)" }}><Icon name="arrow-right" size={14} /></button>
+              </span>
+            )}
+          </div>
+          <InlineLine items={bf.inline} />
+        </div>
+      </Row>
+    ),
+  };
+}
 
 function buildRows(
   engagements: EngagementEntry[],
@@ -502,6 +666,8 @@ function buildRows(
   onMisalignment?: (roleId: string) => void,
   onOverbooking?: (roleId: string, bookingIndex: number) => void,
   cfg: TableFieldsConfig = NO_TABLE_FIELDS,
+  rx?: RowExtras,
+  order?: RowOrder,
 ): FlatRow[] {
   const rows: FlatRow[] = [];
 
@@ -512,6 +678,7 @@ function buildRows(
     // ── Engagement row ────────────────────────────────────────────────────────
     rows.push({
       key: eng.id, ...leftProps("engagement", ef, true),
+      onMenu: rx ? e => rx.onMenu({ kind: "engagement", engId: eng.id }, e) : undefined,
       bg: "white",
       indent: 4,
       rightPills: eng.ganttPills, cells: engCells(eng),
@@ -525,7 +692,7 @@ function buildRows(
           <Icon name="engagement" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginRight: 6, marginTop: 2 }} />
           {/* Title + sub-label */}
           <div style={{ minWidth: 0, flex: 1 }}>
-            <TitleLink kind="engagement" id={eng.id} style={{ ...bodyBold, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{eng.name}</TitleLink>
+            <TitleLink kind="engagement" id={eng.id} style={{ ...bodyBold, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rx?.pinned.has(eng.id) && <Icon name="pin" size={14} style={{ marginRight: 4, verticalAlign: "-2px" }} />}{eng.name}</TitleLink>
             <div style={labelCss}>{eng.rolesBooked}</div>
             <InlineLine items={ef.inline} />
           </div>
@@ -542,6 +709,7 @@ function buildRows(
       const rf = roleFields(eng, role, cfg);
       rows.push({
         key: role.id, ...leftProps("role", rf, true),
+        onMenu: rx ? e => rx.onMenu({ kind: "role", engId: eng.id, roleId: role.id }, e) : undefined,
         bg: "var(--palette-neutral-2)",
         indent: 20,
         rightPills: rolePills(role), cells: roleCells(role),
@@ -569,30 +737,8 @@ function buildRows(
       if (!roleExpanded) return;
 
       // ── Booking / profile rows ──────────────────────────────────────────────
-      role.bookings.forEach((booking, bi) => {
-        const bf = bookingFields(booking, cfg);
-        rows.push({
-          key: `${role.id}-b${bi}`, ...leftProps("profile", bf, false),
-          bg: "var(--palette-neutral-2)",
-          indent: 40,
-          rightPills: bookingPills(booking), cells: bookingCells(role, booking, bi), dashed: booking.misalignedWeeks,
-          leftContent: (
-            <Row gap={6} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
-              {/* Profile icon — primary text colour, top-aligned */}
-              <Icon name="profile" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginTop: 2 }} />
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <Row gap={4}>
-                  <span style={{ ...body, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{booking.name}</span>
-                  {booking.warning && <Icon name="warning" size={14} style={{ color: "var(--palette-orange-1)" }} />}
-                </Row>
-                {booking.misaligned || booking.overbooking
-                  ? <SubLine misaligned={booking.misaligned} onMisalignment={role.misalignment && onMisalignment ? () => onMisalignment(role.id) : undefined} overbooked={!!booking.overbooking} onOverbooking={onOverbooking ? () => onOverbooking(role.id, bi) : undefined}>{booking.hours}</SubLine>
-                  : <div style={labelCss}>{booking.hours}</div>}
-                <InlineLine items={bf.inline} />
-              </div>
-            </Row>
-          ),
-        });
+      bookingsInOrder(role, order).forEach(([booking, bi]) => {
+        rows.push(profileRow(eng, role, booking, bi, `${role.id}-b${bi}`, 40, cfg, onMisalignment, onOverbooking, rx));
       });
     });
   });
@@ -612,17 +758,20 @@ function buildRolesRows(
   onMisalignment?: (roleId: string) => void,
   onOverbooking?: (roleId: string, bookingIndex: number) => void,
   cfg: TableFieldsConfig = NO_TABLE_FIELDS,
+  rx?: RowExtras,
+  order?: RowOrder,
 ): FlatRow[] {
   const rows: FlatRow[] = [];
 
-  engagements.forEach(eng => {
-    eng.roles.forEach(role => {
+  orderRoles(engagements.flatMap(eng => eng.roles.map(role => ({ id: role.id, eng, role }))), order?.roles).forEach(({ eng, role }) => {
+    {
       const roleExpanded = expandedRoles.has(role.id);
 
       // Role row — top level in Roles view
       const rf = roleFields(eng, role, cfg);
       rows.push({
         key: role.id, ...leftProps("role", rf, true),
+        onMenu: rx ? e => rx.onMenu({ kind: "role", engId: eng.id, roleId: role.id }, e) : undefined,
         bg: "white",
         indent: 4,
         rightPills: rolePills(role), cells: roleCells(role),
@@ -649,31 +798,10 @@ function buildRolesRows(
       if (!roleExpanded) return;
 
       // Booking sub-rows
-      role.bookings.forEach((booking, bi) => {
-        const bf = bookingFields(booking, cfg);
-        rows.push({
-          key: `roles-${role.id}-b${bi}`, ...leftProps("profile", bf, false),
-          bg: "var(--palette-neutral-2)",
-          indent: 28,
-          rightPills: bookingPills(booking), cells: bookingCells(role, booking, bi), dashed: booking.misalignedWeeks,
-          leftContent: (
-            <Row gap={6} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 4 }}>
-              <Icon name="profile" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginTop: 2 }} />
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <Row gap={4}>
-                  <span style={{ ...body, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{booking.name}</span>
-                  {booking.warning && <Icon name="warning" size={14} style={{ color: "var(--palette-orange-1)" }} />}
-                </Row>
-                {booking.misaligned || booking.overbooking
-                  ? <SubLine misaligned={booking.misaligned} onMisalignment={role.misalignment && onMisalignment ? () => onMisalignment(role.id) : undefined} overbooked={!!booking.overbooking} onOverbooking={onOverbooking ? () => onOverbooking(role.id, bi) : undefined}>{booking.hours}</SubLine>
-                  : <div style={labelCss}>{booking.hours}</div>}
-                <InlineLine items={bf.inline} />
-              </div>
-            </Row>
-          ),
-        });
+      bookingsInOrder(role, order).forEach(([booking, bi]) => {
+        rows.push(profileRow(eng, role, booking, bi, `roles-${role.id}-b${bi}`, 28, cfg, onMisalignment, onOverbooking, rx));
       });
-    });
+    }
   });
 
   return rows;
@@ -850,6 +978,7 @@ function buildGridRows(
   expandedRoles: Set<string>,
   n: number = ALL_WEEKS.length,
   roleRow: "cells" | "pill" = "cells",
+  order?: RowOrder,
 ): GridRow[] {
   const rows: GridRow[] = [];
   const weeksOf = (hours: number[]) => Array.from({ length: n }, (_, i) => hours[i] ?? 0);
@@ -867,18 +996,8 @@ function buildGridRows(
     return runs;
   };
 
-  engagements.forEach(eng => {
-    if (view === "engagements") {
-      // Engagement aggregate row — read only
-      rows.push({
-        key: eng.id, label: eng.name, readOnly: true, category: "empty",
-        values: Array.from({ length: n }, (_, i) => i % 3 === 0 ? 10 : 0),
-      });
-
-      if (!expanded.has(eng.id)) return;
-    }
-
-    eng.roles.forEach(role => {
+  const addRole = (eng: EngagementEntry, role: RoleEntry) => {
+    {
       rows.push({
         key: role.id, label: role.name,
         subLabel: view === "roles" ? eng.name : undefined,
@@ -892,7 +1011,7 @@ function buildGridRows(
 
       if (!expandedRoles.has(role.id)) return;
 
-      role.bookings.forEach((booking, bi) => {
+      bookingsInOrder(role, order).forEach(([booking, bi]) => {
         rows.push({
           key: `${role.id}-b${bi}`, label: booking.name,
           readOnly: false, category: "blue",
@@ -902,7 +1021,18 @@ function buildGridRows(
           roleId: role.id, bookingIndex: bi, custom: !!booking.weekHours, dashed: booking.misalignedWeeks,
         });
       });
+    }
+  };
+
+  if (view === "roles") orderRoles(engagements.flatMap(eng => eng.roles.map(role => ({ id: role.id, eng, role }))), order?.roles).forEach(({ eng, role }) => addRole(eng, role));
+  else engagements.forEach(eng => {
+    // Engagement aggregate row — read only
+    rows.push({
+      key: eng.id, label: eng.name, readOnly: true, category: "empty",
+      values: Array.from({ length: n }, (_, i) => i % 3 === 0 ? 10 : 0),
     });
+    if (!expanded.has(eng.id)) return;
+    eng.roles.forEach(role => addRole(eng, role));
   });
 
   return rows;
@@ -912,8 +1042,10 @@ function GridCalendar({
   engagements, view,
   flatRows, leftWidth, onDragStart, tbl,
   expanded, expandedRoles,
-  weeks = GRID_WEEKS, roleRow = "cells", countLabel = "874 projects", onCellChange, focusWeek, scrollRef, onScroll, colW: cellW,
+  weeks = GRID_WEEKS, roleRow = "cells", countLabel = "874 projects", onCellChange, focusWeek, scrollRef, onScroll, colW: cellW, order,
 }: {
+  /** Sort order of the roles (Roles view) and of the bookings */
+  order?: RowOrder;
   engagements: EngagementEntry[];
   view: ViewType;
   flatRows: FlatRow[];
@@ -935,7 +1067,7 @@ function GridCalendar({
   colW: number;
 }) {
   const allWeeks = weeks.flatMap(m => m.weeks);
-  const gridRows = buildGridRows(engagements, view, expanded, expandedRoles, allWeeks.length, roleRow);
+  const gridRows = buildGridRows(engagements, view, expanded, expandedRoles, allWeeks.length, roleRow, order);
   // The week header scrolls with the cells (the left column stays put)
   const headerRef = useRef<HTMLDivElement>(null);
   const header = gridHeaderModel(weeks);
@@ -999,7 +1131,7 @@ function GridCalendar({
               ))}
               {/* Misalignment: a dashed orange pill outline (2px stroke, 8px radius) over the weeks of this profile row that are misaligned */}
               {row.dashed && dashedRuns(row.dashed).map(r => (
-                <div key={r.start} style={{ position: "absolute", left: r.start * cellW, width: r.len * cellW, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
+                <div key={r.start} style={{ position: "absolute", left: r.start * cellW, width: r.len * cellW, top: 0, bottom: 0, display: "flex", padding: 1, boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
                   <BookingPill category="misaligned" label="" />
                 </div>
               ))}
@@ -1045,6 +1177,23 @@ function utilisationStyle(pct: number): { bg: string; color: string } {
 }
 
 const WF_WEEK_N = 20; // 20 week columns
+
+/** Other bookings shown by "Show all bookings from this Workforce Member" (placeholder content: projects the person is also booked on) */
+const SAMPLE_OTHER_BOOKINGS: { label: string; hours: string; n: number; category: BookingPillCategory; start: number; span: number }[] = [
+  { label: "Dunder Mifflin Consultancy", hours: "100% (296h)", n: 296, category: "booking-red", start: 4, span: 70 },
+  { label: "A. Eng #1 [Staging] - Manchester4 edited", hours: "53% (20h)", n: 20, category: "booking-purple", start: 12, span: 56 },
+  { label: "Dunder Mifflin Consultancy - Accounting Program Consultant", hours: "13% (38h)", n: 38, category: "booking-red", start: 0, span: 42 },
+  { label: "Regression SP-7277 - QA Category", hours: "100% (24h)", n: 24, category: "booking-blue", start: 9, span: 56 },
+];
+
+/** People a person's bookings can be reassigned to (placeholder content) */
+const REASSIGN_CANDIDATES = [
+  { id: "1", name: "Stan Michaels",    initials: "SM", email: "stan.michaels@profinda.com",    grade: "B", match: 75, avail: 95 },
+  { id: "2", name: "Monique Sanders",  initials: "MS", email: "monique.sanders@profinda.com",  grade: "A", match: 88, avail: 80 },
+  { id: "3", name: "Oliver Prentice",  initials: "OP", email: "oliver.prentice@profinda.com",  grade: "B", match: 62, avail: 100 },
+  { id: "4", name: "Fatima Al-Rashid", initials: "FA", email: "fatima.alrashid@profinda.com",  grade: "C", match: 54, avail: 60 },
+  { id: "5", name: "James Okonkwo",    initials: "JO", email: "james.okonkwo@profinda.com",    grade: "A", match: 91, avail: 75 },
+];
 
 const WORKFORCE: WorkforceProfile[] = [
   {
@@ -1316,6 +1465,34 @@ export type BookingEngineScreenProps = {
    * its Edit icon turns the panel into the edit form. Default: off.
    */
   screenPanels?: boolean;
+  /**
+   * Coloured cells (Projects, Weekly / Monthly / Daily hour cells): the hours of an engagement and of a role sit on a band in the colour of their pill instead of on white.
+   * Role cells keep the editable number in a white box; engagement cells are read-only, a white number without a box. Default: off.
+   */
+  coloredCells?: boolean;
+  /**
+   * Fix misalignments (needs editableHours): the Misalignments side panel gets a Fix button (Close | Fix) that opens the "Fix misalignments" modal over an overlay.
+   * Adjust the role: its requested hours follow the bookings underneath. Adjust bookings: bookings are created for the missing hours, for the person already booked
+   * (their booking is topped up) or a different person from the Shortlist, the Matches or All resources (a new booking row). Default: off.
+   */
+  fixMisalignments?: boolean;
+  /**
+   * Row menus (Projects): the ⋮ of an engagement, a role and a profile opens its actions: Create booking, Pin this project to the top, Show in Workforce tab,
+   * Show all bookings from the people booked to this project / from this Workforce Member (the profile row expands with the person's other bookings, each with an eye icon to hide it again),
+   * Select all bookings within (Grid), and for a profile Reassign all bookings to… (the Reassign booking side panel). Default: off.
+   */
+  rowMenus?: boolean;
+  /**
+   * Hour cells (Grid views with editableHours): press on a cell and drag over others to fill them with its value (blue outline, like Manage roles); the selection can be copied and pasted
+   * (Ctrl/Cmd+C, Ctrl/Cmd+V, as text: also to and from a spreadsheet), and Delete clears it. Escape or a click elsewhere drops it. Default: off.
+   */
+  cellFill?: boolean;
+  /**
+   * Quiet hour cells (Grid views with editableHours): the number sits in a field that is visible at rest (lighter on hover, blue while editing; on a role band a translucent field, on an engagement band a plain white number).
+   * A booking cell has two areas: the field on top edits the hours, the bottom part with the category dot highlights on hover and opens the Booking side panel for that booking
+   * (its dates and hours as availability rules, person, role, engagement, category). Default: off.
+   */
+  quietCells?: boolean;
   /** Navbar item clicked */
   onNavigate?: (id: string) => void;
   avatarInitials?: string;
@@ -1324,13 +1501,25 @@ export type BookingEngineScreenProps = {
 export function BookingEngineScreen({
   editableHours = false, onHoursChange,
   view: initialView = "engagements", calendar: initialCalendar = "gantt", panel: initialPanel = "projects",
-  engagements: engagementsIn = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, screenPanels = false, onNavigate, avatarInitials,
+  engagements: engagementsIn = ENGAGEMENTS, weeks, roleRow, onCellChange, filters, onRemoveFilter, onClearFilters, onFilter, initialExpanded, ganttFrom, countLabel, rolePillText, tableProperties, onTableProperties, preferences: initialPreferences, onPreferences, screenPanels = false, coloredCells = false, fixMisalignments = false, rowMenus = false, cellFill = false, quietCells = false, onNavigate, avatarInitials,
 }: BookingEngineScreenProps) {
   const ganttStart = new Date(`${ganttFrom ?? "2026-08-31"}T00:00:00Z`);
   // Hours model: what was typed into the Weekly / Monthly cells (whole week arrays per role / booking). Every row, panel and table field reads the engagements through it.
   const [scale, setScale] = useState<"daily" | "weekly" | "monthly">(editableHours && initialCalendar === "grid" ? "weekly" : "daily");
   const [hoursEdits, setHoursEdits] = useState<HoursEdits>({});
-  const engagements = applyHours(engagementsIn, hoursEdits, { live: editableHours, start: ganttStart });
+  // Bookings created by Fix misalignments (a different person than the ones booked): appended to their role
+  const [addedBookings, setAddedBookings] = useState<Record<string, BookingEntry[]>>({});
+  // Row menus: Reassign all bookings renames a person (old name → new name) on every booking they have; Pin moves a project to the top
+  const [renames, setRenames] = useState<Record<string, string>>({});
+  const [pinned, setPinned] = useState<string[]>([]);
+  const renamed = Object.keys(renames).length
+    ? engagementsIn.map(e => ({ ...e, roles: e.roles.map(r => ({ ...r, bookings: r.bookings.map(b => (renames[b.name] ? { ...b, name: renames[b.name] } : b)) })) }))
+    : engagementsIn;
+  const withAdded = Object.keys(addedBookings).length
+    ? renamed.map(e => ({ ...e, roles: e.roles.map(r => (addedBookings[r.id] ? { ...r, bookings: [...r.bookings, ...addedBookings[r.id]] } : r)) }))
+    : renamed;
+  const baseEngagements = withAdded;
+  const engagementsApplied = applyHours(baseEngagements, hoursEdits, { live: editableHours, start: ganttStart });
   const editHours = (edit: NonNullable<RowCells["edit"]>, weeks: number[]) => {
     setHoursEdits(e => ({ ...e, [edit.kind === "role" ? roleHoursKey(edit.roleId) : bookingHoursKey(edit.roleId, edit.bi!)]: weeks }));
     onHoursChange?.({ level: edit.kind, roleId: edit.roleId, bookingIndex: edit.bi, weeks });
@@ -1353,6 +1542,19 @@ export function BookingEngineScreen({
   const [page, setPage]                     = useState(1);
   // Table properties: which fields show in the left table (table column / inline), set in the side panel
   const [tableCfg,   setTableCfg]           = useState<TableFieldsConfig>(tableProperties ?? NO_TABLE_FIELDS);
+  // Sort: the select next to the counter (one choice per tab). Its options are the basic ones plus every field added in Table properties; a choice whose field was removed falls back to the default.
+  const [sortChoice, setSortChoice] = useState<{ projects: string; workforce: string }>({ projects: defaultSort("engagements"), workforce: defaultSort("workforce") });
+  const sortScope = panel === "workforce" ? "workforce" : view === "roles" ? "roles" : "engagements";
+  const sortOpts = sortOptions(sortScope, tableCfg);
+  const sortWanted = panel === "workforce" ? sortChoice.workforce : sortChoice.projects;
+  const sortId = sortOpts.some(o => o.id === sortWanted) ? sortWanted : defaultSort(sortScope);
+  const sortedProjects = sortProjects(engagementsApplied, panel === "workforce" ? "latest" : sortId, view === "roles" ? "roles" : "engagements");
+  // Pinned projects stay on top of whatever the sort says
+  const engagements = pinned.length
+    ? [...sortedProjects.engagements].sort((a, b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)) || pinned.indexOf(a.id) - pinned.indexOf(b.id))
+    : sortedProjects.engagements;
+  const rowOrder = sortedProjects.order;
+  const workforce = sortWorkforce(WORKFORCE, panel === "workforce" ? sortId : "az");
   // Opens wide enough for the table columns (still resizable)
   const [leftWidth, setLeftWidth]           = useState(() => (hasTableColumns(tableCfg) ? Math.min(Math.max(420, tableWidth(tableCfg)), MAX_AUTO_LEFT) : 420));
   const [propsOpen,  setPropsOpen]          = useState(false);
@@ -1374,6 +1576,34 @@ export function BookingEngineScreen({
   const openers: ScreenOpeners = screenPanels && panel === "projects" ? { role: id => setScreenOpen({ kind: "role", id, open: true }), engagement: id => setScreenOpen({ kind: "engagement", id, open: true }) } : null;
   const openMisalignment = (roleId: string) => setMisRole(roleId);
   const openOverbooking = (roleId: string, bi: number) => setOverKey({ roleId, bi });
+  // Fix misalignments: the role whose modal is open
+  const [fixRole, setFixRole] = useState<string | null>(null);
+  const fixBase = fixRole ? baseEngagements.flatMap(e => e.roles).find(r => r.id === fixRole) : undefined;
+  const fixModel = fixBase ? roleModel(fixBase, hoursEdits) : undefined;
+  const fixDone = () => { setFixRole(null); setMisRole(null); };
+  const adjustRole = () => {
+    if (!fixBase || !fixModel) return;
+    const weeks = [...fixModel.booked];
+    setHoursEdits(e => ({ ...e, [roleHoursKey(fixBase.id)]: weeks }));
+    onHoursChange?.({ level: "role", roleId: fixBase.id, weeks });
+    fixDone();
+  };
+  const adjustBookings = (who: { name: string; booked: boolean }) => {
+    if (!fixBase || !fixModel) return;
+    const missing = fixModel.requested.map((r, w) => Math.max(0, r - (fixModel.booked[w] ?? 0)));
+    const bi = who.booked ? fixBase.bookings.findIndex(b => b.name === who.name) : -1;
+    if (bi >= 0) {
+      const weeks = fixModel.bookings[bi].map((h, w) => h + missing[w]);
+      setHoursEdits(e => ({ ...e, [bookingHoursKey(fixBase.id, bi)]: weeks }));
+      onHoursChange?.({ level: "booking", roleId: fixBase.id, bookingIndex: bi, weeks });
+    } else {
+      const entry: BookingEntry = { name: who.name, hours: "", weekHours: missing, ganttPills: [] };
+      setAddedBookings(a => ({ ...a, [fixBase.id]: [...(a[fixBase.id] ?? []), entry] }));
+      setExpandedRoles(prev => new Set(prev).add(fixBase.id));
+      onHoursChange?.({ level: "booking", roleId: fixBase.id, bookingIndex: fixBase.bookings.length, weeks: missing });
+    }
+    fixDone();
+  };
 
   // The calendar's horizontal scroller (Gantt, Projects Grid or Workforce Grid: only one shows at a time); the bottom bar and the date header follow it
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1400,11 +1630,88 @@ export function BookingEngineScreen({
   const [expandedWf, setExpandedWf] = useState<Set<string>>(new Set(["wf1"]));
   const toggleWf = (id: string) => setExpandedWf(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const projectsFlatRows = view === "roles"
-    ? buildRolesRows(engagements, expandedRoles, toggleRole, openMisalignment, openOverbooking, tableCfg)
-    : buildRows(engagements, expanded, expandedRoles, toggleEng, toggleRole, openMisalignment, openOverbooking, tableCfg);
+  // ── Row menus (rowMenus): ⋮ of an engagement, a role and a profile ─────────────────────────────
+  const [menu, setMenu] = useState<{ target: MenuTarget; top: number; left: number } | null>(null);
+  const [showAll, setShowAll] = useState<Set<string>>(new Set());                 // profile rows (`${roleId}:${bi}`) showing all the person's bookings
+  const [hiddenOthers, setHiddenOthers] = useState<Set<string>>(new Set());       // `${profileKey}|${extraKey}`: other bookings hidden with their eye
+  const [reassign, setReassign] = useState<{ name: string; roleId: string; bi: number } | null>(null);
+  const [createFor, setCreateFor] = useState<{ wm?: string; role?: string; engagement?: string } | null>(null);
+  // The Booking side panel of a booking cell (quietCells): the booking, the week that was clicked and the tab ("edit" after its Edit icon)
+  const [bookingOpen, setBookingOpen] = useState<{ roleId: string; bi: number; week: number; tab: "details" | "edit" } | null>(null);
+  const openBooking = (edit: NonNullable<RowCells["edit"]>, week: number) => setBookingOpen({ roleId: edit.roleId, bi: edit.bi!, week, tab: "details" });
+  /** Everything the panel shows, from the booking's row: the person, role and engagement; its hours as availability rules (one per run of weeks with the same hours); category, title, notes and history */
+  const bookingPanelData = (open: { roleId: string; bi: number; week: number }) => {
+    const eng = engagements.find(e => e.roles.some(r => r.id === open.roleId));
+    const role = eng?.roles.find(r => r.id === open.roleId);
+    const booking = role?.bookings[open.bi];
+    if (!eng || !role || !booking) return null;
+    const hours = Array.from({ length: TIMELINE_DAYS / 7 }, (_, w) => booking.weekHours?.[w] ?? 0);
+    const runs: { start: number; len: number; h: number }[] = [];
+    hours.forEach((h, w) => { const last = runs[runs.length - 1]; if (h > 0) { if (last && last.start + last.len === w && last.h === h) last.len++; else runs.push({ start: w, len: 1, h }); } });
+    const fmt = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const cat = catOfBooking(booking);
+    const owner = eng.assignee && eng.assignee !== "-" ? eng.assignee : "Spencer Harmon";
+    const initials = (n: string) => n.split(" ").map(x => x[0]).join("").slice(0, 2).toUpperCase();
+    const created = addDays(ganttStart, -35);
+    const created2 = fmt(created);
+    const day = (d: Date) => `${String(d.getUTCDate()).padStart(2, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${d.getUTCFullYear()}`;
+    return {
+      role, booking,
+      data: {
+        wmName: booking.name, wmInitials: initials(booking.name), roleName: role.name, engagementName: eng.name,
+        rules: runs.map(r => ({ startDate: fmt(addDays(ganttStart, 7 * r.start)), endDate: fmt(addDays(ganttStart, 7 * (r.start + r.len - 1) + 4)), value: String(Math.round((r.h / 40) * 100)), total: `${r.h * r.len}h` })),
+        activeRule: Math.max(1, runs.findIndex(r => open.week >= r.start && open.week < r.start + r.len) + 1),
+        bookingCategory: cat === "red" ? "Holiday" : cat === "purple" ? "Internal training" : "Confirmed External Customer Project",
+        bookingCategoryColor: cat === "red" ? "#F3A1B4" : cat === "purple" ? "#E3A1F3" : "#94B7EF",
+        title: role.name, description: `${booking.name} booked on ${role.name} for ${eng.name}.`,
+        showDateCreated: true, dateCreated: created2,
+        notes: [{ author: owner, initials: initials(owner), date: day(created), text: `Booked ${booking.name} on ${role.name}.` }], notesCount: 1,
+        history: [{ type: "simple" as const, actor: owner, initials: initials(owner), date: `${day(created)} 09:12`, action: "Booking created" }],
+      },
+    };
+  };
+  const bookingPanel = bookingOpen ? bookingPanelData(bookingOpen) : null;
+  const closeBooking = () => setBookingOpen(null);
+  const othersOf = (profileKey: string, name: string, roleId: string): ExtraBooking[] => {
+    // The person's bookings on other roles of this screen, then a few from other projects (sample content), each with its pill row and weekly hours
+    const real: ExtraBooking[] = engagements.flatMap(e => e.roles.flatMap(r => (r.id === roleId ? [] : r.bookings.flatMap((b, bi) => (b.name !== name ? [] : [{
+      key: `${r.id}:${bi}`, label: `${e.name} - ${r.name}`, hours: b.hours.replace(" booked", ""), hoursNum: parseFloat(b.hours) || 0,
+      category: (b.ganttPills?.[0]?.category ?? "booking-blue") as BookingPillCategory,
+      pills: (b.ganttPills ?? []).map(p => ({ ...p, label: `${e.name} - ${r.name}` })), values: b.weekHours ?? weeklyFromPills(b.ganttPills),
+    }])))));
+    let h = 5381; for (const ch of name) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+    const shift = h % 5;
+    const sample: ExtraBooking[] = SAMPLE_OTHER_BOOKINGS.map((o, i) => {
+      const startCol = o.start + shift, w0 = Math.floor(startCol / 7), w1 = Math.floor((startCol + o.span - 1) / 7);
+      const perWeek = Math.min(40, Math.round(o.n / (w1 - w0 + 1)));
+      return {
+        key: `s${i}`, label: o.label, hours: o.hours, hoursNum: o.n, category: o.category,
+        pills: [{ category: o.category, label: o.label, hours: o.hours, startCol, spanCols: o.span }],
+        values: Array.from({ length: TIMELINE_DAYS / 7 }, (_, w) => (w >= w0 && w <= w1 ? perWeek : 0)),
+      };
+    });
+    return [...real, ...sample].filter(x => !hiddenOthers.has(`${profileKey}|${x.key}`));
+  };
+  const rx: RowExtras | undefined = rowMenus && panel === "projects" ? {
+    onMenu: (t, e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ target: t, top: r.top, left: r.right + 8 }); },
+    showAll, othersOf,
+    onHideAll: k => setShowAll(prev => { const n = new Set(prev); n.delete(k); return n; }),
+    onHideOther: (k, xk) => setHiddenOthers(prev => new Set(prev).add(`${k}|${xk}`)),
+    onStep: (dir, pills) => {
+      const box = scrollRef.current; if (!box) return;
+      const cur = box.scrollLeft / tl.ppd;
+      const starts = [...new Set(pills.map(p => p.startCol))].sort((a, b) => a - b);
+      const target = dir === 1 ? starts.find(c => c > cur + 1) : [...starts].reverse().find(c => c < cur - 1);
+      if (target !== undefined) box.scrollTo({ left: Math.max(0, target * tl.ppd - 8), behavior: "smooth" });
+    },
+    pinned: new Set(pinned),
+  } : undefined;
 
-  const workforceFlatRows = buildWorkforceRows(WORKFORCE, expandedWf, toggleWf, tableCfg);
+  const projectsFlatRows = view === "roles"
+    ? buildRolesRows(engagements, expandedRoles, toggleRole, openMisalignment, openOverbooking, tableCfg, rx, rowOrder)
+    : buildRows(engagements, expanded, expandedRoles, toggleEng, toggleRole, openMisalignment, openOverbooking, tableCfg, rx, rowOrder);
+
+  const workforceFlatRows = buildWorkforceRows(workforce, expandedWf, toggleWf, tableCfg);
 
   const flatRows = panel === "workforce" ? workforceFlatRows : projectsFlatRows;
 
@@ -1416,6 +1723,14 @@ export function BookingEngineScreen({
     headers: tableCfg[rootKind].table.map(id => FIELD_CATALOG[rootKind].find(d => d.id === id)?.label ?? id),
     titleLabel: TITLE_LABEL[rootKind],
     rootKind,
+    sortNode: (
+      <SortSelect
+        value={sortId} options={sortOpts}
+        // Fields were added to the table: the list grows, so it gets a search box (the Workforce list always has one)
+        searchable={panel === "workforce" || sortOpts.length > 4}
+        onChange={id => setSortChoice(c => (panel === "workforce" ? { ...c, workforce: id } : { ...c, projects: id }))}
+      />
+    ),
     scrollX: leftScroll,
     onScrollX: setLeftScroll,
     onOpenProperties: () => setPropsOpen(true),
@@ -1478,6 +1793,155 @@ export function BookingEngineScreen({
     const left = hoursScale === "daily" ? w * 7 * tl.colW : hoursScale === "weekly" ? w * tl.colW : (monthGroups.findIndex(g => w >= g.start && w < g.start + g.n)) * tl.colW;
     scrollRef.current.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
   }, [focusWeek?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Hour cells: drag fill, copy / paste (cellFill) ────────────────────────────────────────────────
+  // Press on a cell and drag over others: the rectangle is outlined and, on release, every cell in it takes the value of the cell the drag started from.
+  // The selection (a click selects one cell) can be copied (Ctrl/Cmd+C, as tab-separated text) and pasted at its top-left cell (Ctrl/Cmd+V); Delete clears it.
+  const fillOn = cellFill && showCells;
+  const [dragA, setDragA] = useState<{ r: number; c: number } | null>(null);
+  const [dragB, setDragB] = useState<{ r: number; c: number } | null>(null);
+  const [cellSel, setCellSel] = useState<CellSel | null>(null);
+  const [cellCopied, setCellCopied] = useState<CellSel | null>(null);
+  const clip = useRef("");
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const rectOf = (a: { r: number; c: number }, b: { r: number; c: number }): CellSel => ({ rows: range(Math.min(a.r, b.r), Math.max(a.r, b.r)), c0: Math.min(a.c, b.c), c1: Math.max(a.c, b.c) });
+  const dragging = !!dragA && !!dragB && (dragA.r !== dragB.r || dragA.c !== dragB.c);
+  const colCount = hoursScale === "weekly" ? TIMELINE_DAYS / 7 : hoursScale === "monthly" ? monthGroups.length : TIMELINE_DAYS;
+  const cellsOfRow = (r: number) => (flatRows[r] ? colsOf(flatRows[r], hoursScale, monthGroups) : []);
+  /** Put values into cells: rows that cannot be edited (engagements, weekends of the Daily scale) are skipped; cells of one row are written together */
+  const applyCells = (list: { r: number; c: number; v: number }[]) => {
+    const byRow = new Map<number, number[]>();
+    list.forEach(({ r, c, v }) => {
+      const cells = flatRows[r]?.cells;
+      if (!cells?.edit || c < 0 || c >= colCount || (hoursScale === "daily" && c % 7 >= 5)) return;
+      const weeks = byRow.get(r) ?? Array.from({ length: TIMELINE_DAYS / 7 }, (_, w) => cells.values[w] ?? 0);
+      setCol(weeks, hoursScale, monthGroups, c, Math.max(0, v));
+      byRow.set(r, weeks);
+    });
+    byRow.forEach((weeks, r) => editHours(flatRows[r].cells!.edit!, weeks));
+  };
+  const allCells = (sel: CellSel, v: number) => sel.rows.flatMap(r => range(sel.c0, sel.c1).map(c => ({ r, c, v })));
+  const pasteText = (text: string) => {
+    if (!cellSel) return;
+    const matrix = text.replace(/\r/g, "").replace(/\n+$/, "").split("\n").map(l => l.split("\t").map(x => { const n = parseFloat(x.replace(",", ".")); return isFinite(n) ? Math.max(0, Math.round(n)) : 0; }));
+    const multi = cellSel.rows.length > 1 || cellSel.c1 > cellSel.c0;
+    if (matrix.length === 1 && matrix[0].length === 1 && multi) { applyCells(allCells(cellSel, matrix[0][0])); return; }   // one value over a selection fills it
+    applyCells(matrix.flatMap((line, i) => line.map((v, j) => ({
+      r: cellSel.rows.length > 1 ? cellSel.rows[i] : cellSel.rows[0] + i, c: cellSel.c0 + j, v,
+    }))).filter(x => x.r !== undefined && x.r < flatRows.length));
+  };
+  useEffect(() => { setCellSel(null); setCellCopied(null); setDragA(null); setDragB(null); }, [hoursScale, view, calendar, panel]);
+  useEffect(() => { if (dragging) { (document.activeElement as HTMLElement | null)?.blur?.(); window.getSelection()?.removeAllRanges(); } }, [dragging]);
+  useEffect(() => {
+    if (!fillOn || !dragA) return;
+    const up = () => {
+      if (dragging && dragB) {
+        const sel = rectOf(dragA, dragB);
+        const v = cellsOfRow(dragA.r)[dragA.c] ?? 0;
+        applyCells(allCells(sel, v).filter(x => !(x.r === dragA.r && x.c === dragA.c)));
+        setCellSel(sel);
+      } else setCellSel({ rows: [dragA.r], c0: dragA.c, c1: dragA.c });
+      setCellCopied(null);
+      setDragA(null); setDragB(null);
+    };
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  });
+  useEffect(() => {
+    if (!fillOn) return;
+    const typing = () => (document.activeElement as HTMLElement | null)?.tagName === "INPUT";
+    const down = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setCellSel(null); setCellCopied(null); return; }
+      if (!cellSel) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "c") {
+        if (typing() && cellSel.rows.length === 1 && cellSel.c0 === cellSel.c1) return;   // a cell being edited: copy its text as usual
+        e.preventDefault();
+        const text = cellSel.rows.map(r => range(cellSel.c0, cellSel.c1).map(c => { const v = cellsOfRow(r)[c] ?? 0; return v ? String(v) : ""; }).join("\t")).join("\n");
+        clip.current = text;
+        navigator.clipboard?.writeText(text).catch(() => {});
+        setCellCopied(cellSel);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && !typing()) {
+        e.preventDefault();
+        applyCells(allCells(cellSel, 0));
+      }
+    };
+    const paste = (e: ClipboardEvent) => {
+      if (!cellSel) return;
+      const text = e.clipboardData?.getData("text/plain") || clip.current;
+      if (!text) return;
+      e.preventDefault();
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      pasteText(text);
+      setCellCopied(null);
+    };
+    const press = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest?.("[data-hours-cell]")) { setCellSel(null); setCellCopied(null); } };
+    window.addEventListener("keydown", down); window.addEventListener("paste", paste); window.addEventListener("mousedown", press);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("paste", paste); window.removeEventListener("mousedown", press); };
+  });
+  const fillUi: FillUi | undefined = fillOn ? {
+    sel: dragging && dragA && dragB ? rectOf(dragA, dragB) : cellSel && (cellSel.rows.length > 1 || cellSel.c1 > cellSel.c0) ? cellSel : null,
+    copied: cellCopied,
+    onDown: (r, c) => { setDragA({ r, c }); setDragB({ r, c }); },
+    onEnter: (r, c) => { if (dragA) setDragB({ r, c }); },
+  } : undefined;
+
+  // ── Row menu: what each action does ───────────────────────────────────────────────────────────
+  const rowKeyOf = (t: MenuTarget) => (t.kind === "engagement" ? t.engId : t.kind === "role" ? t.roleId! : `${view === "roles" ? "roles-" : ""}${t.roleId}-b${t.bi}`);
+  /** Calendar rows of the bookings within a row (the profile rows under an engagement / a role, or the profile itself) */
+  const bookingRowsWithin = (t: MenuTarget): number[] => {
+    const i = flatRows.findIndex(r => r.key === rowKeyOf(t));
+    if (i < 0) return [];
+    if (t.kind === "profile") return [i];
+    const out: number[] = [];
+    for (let j = i + 1; j < flatRows.length && flatRows[j].kind !== t.kind && !(t.kind === "role" && flatRows[j].kind === "engagement"); j++) if (flatRows[j].kind === "profile") out.push(j);
+    return out;
+  };
+  const profileKeysOf = (t: MenuTarget): string[] => {
+    const eng = engagements.find(e => e.id === t.engId);
+    const roles = t.kind === "engagement" ? eng?.roles ?? [] : (eng?.roles ?? []).filter(r => r.id === t.roleId);
+    return t.kind === "profile" ? [`${t.roleId}:${t.bi}`] : roles.flatMap(r => r.bookings.map((_, bi) => `${r.id}:${bi}`));
+  };
+  const menuItems = (t: MenuTarget): DropdownItem[] => {
+    const keys = profileKeysOf(t);
+    const allShown = keys.length > 0 && keys.every(k => showAll.has(k));
+    const within = bookingRowsWithin(t);
+    const eng = engagements.find(e => e.id === t.engId);
+    const items: DropdownItem[] = [];
+    if (t.kind !== "role") items.push({ id: "create", label: "Create Booking", icon: "add" });
+    if (t.kind === "engagement") items.push(pinned.includes(t.engId) ? { id: "pin", label: "Unpin this project", icon: "unpin" } : { id: "pin", label: "Pin this project to the top", icon: "pin" });
+    items.push({ id: "workforce", label: "Show in Workforce tab", icon: "profiles" });
+    items.push({
+      id: "showall", icon: "shown", disabled: keys.length === 0,
+      label: t.kind === "profile" ? `${allShown ? "Hide" : "Show"} all bookings from this Workforce Member` : `${allShown ? "Hide" : "Show"} all bookings from people booked to this project`,
+    });
+    items.push({ id: "within", label: "Select all bookings within", icon: "bulk", disabled: !fillOn || within.length === 0 });
+    if (t.kind === "profile") items.push({ id: "reassign", label: "Reassign all bookings to...", icon: "reassign" });
+    void eng;
+    return items;
+  };
+  const runMenu = (t: MenuTarget, id: string) => {
+    setMenu(null);
+    const eng = engagements.find(e => e.id === t.engId);
+    const role = eng?.roles.find(r => r.id === t.roleId);
+    const wm = t.kind === "profile" ? role?.bookings[t.bi!]?.name : undefined;
+    if (id === "create") setCreateFor({ wm, role: role?.name, engagement: eng?.name });
+    else if (id === "pin") setPinned(p => (p.includes(t.engId) ? p.filter(x => x !== t.engId) : [t.engId, ...p]));
+    else if (id === "workforce") {
+      const names = t.kind === "profile" ? [wm] : (t.kind === "role" ? role?.bookings : eng?.roles.flatMap(r => r.bookings))?.map(b => b.name);
+      const ids = WORKFORCE.filter(w => names?.includes(w.name)).map(w => w.id);
+      if (ids.length) setExpandedWf(prev => new Set([...prev, ...ids]));
+      setPanel("workforce");
+    } else if (id === "showall") {
+      const keys = profileKeysOf(t);
+      setShowAll(prev => { const n = new Set(prev); const all = keys.every(k => n.has(k)); keys.forEach(k => (all ? n.delete(k) : n.add(k))); return n; });
+      if (t.kind === "engagement") setExpanded(prev => new Set(prev).add(t.engId));
+      if (t.kind !== "profile") setExpandedRoles(prev => { const n = new Set(prev); (t.kind === "role" ? [t.roleId!] : eng?.roles.map(r => r.id) ?? []).forEach(x => n.add(x)); return n; });
+    } else if (id === "within") {
+      const rows = bookingRowsWithin(t);
+      if (rows.length) setCellSel({ rows, c0: 0, c1: colCount - 1 });
+    } else if (id === "reassign" && wm) setReassign({ name: wm, roleId: t.roleId!, bi: t.bi! });
+  };
 
   return (
     <ScreenOpenCtx.Provider value={openers}>
@@ -1581,10 +2045,10 @@ export function BookingEngineScreen({
         <div style={{ flex: 1, display: "flex", overflow: "hidden", background: "white", borderTop: "1px solid var(--palette-neutral-0)" }}>
           {panel === "workforce" && effectiveCalendar === "grid" ? (
             /* ── Workforce Grid ── */
-            <WorkforceGridCalendar profiles={WORKFORCE} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expandedWf} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
+            <WorkforceGridCalendar profiles={workforce} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expandedWf} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
           ) : effectiveCalendar === "grid" && !hoursMode ? (
             /* ── Projects Grid ── */
-            <GridCalendar engagements={engagements} view={view} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expanded} expandedRoles={expandedRoles} weeks={weeks} roleRow={roleRow} countLabel={countLabel} onCellChange={onCellChange} focusWeek={focusWeek} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
+            <GridCalendar engagements={engagements} view={view} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expanded} expandedRoles={expandedRoles} weeks={weeks} roleRow={roleRow} countLabel={countLabel} onCellChange={onCellChange} focusWeek={focusWeek} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} order={rowOrder} />
           ) : (
             /* ── Gantt calendar ── */
             <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -1613,9 +2077,25 @@ export function BookingEngineScreen({
                 <LeftBody rows={flatRows} leftWidth={leftWidth} tbl={tbl} style={{ position: "sticky", left: 0, zIndex: 1, background: "white" }} />
                 <ColDivider style={{ position: "sticky", left: leftWidth, zIndex: 1 }} />
                 <div style={{ flexShrink: 0 }}>
-                  {flatRows.map(row => !showCells
-                    ? <GanttRow key={row.key} height={row.height} pills={row.rightPills} colW={tl.ppd} gridUnit={tl.hUnit} rolePillText={rolePillText} dashed={row.dashed} />
-                    : <HoursCellsRow key={row.key} height={row.height} row={row} scale={hoursScale} colW={tl.colW} monthGroups={monthGroups} onEdit={editHours} />)}
+                  {flatRows.map((row, ri) => !showCells
+                    ? (
+                      <Fragment key={row.key}>
+                        <GanttRow height={row.mainHeight ?? row.height} pills={row.rightPills} colW={tl.ppd} gridUnit={tl.hUnit} rolePillText={rolePillText} dashed={row.dashed} borderless={!!row.extras?.length} />
+                        {/* The person's other bookings, one line each, with the eye that hides it */}
+                        {row.extras?.map((x, xi) => (
+                          <GanttRow key={x.key} height={SUB_H} pills={x.pills} colW={tl.ppd} gridUnit={tl.hUnit} otherBookings onHide={() => row.onHideExtra?.(x.key)} borderless={xi < row.extras!.length - 1} />
+                        ))}
+                      </Fragment>
+                    )
+                    : (
+                      <Fragment key={row.key}>
+                        <HoursCellsRow height={row.mainHeight ?? row.height} row={row} scale={hoursScale} colW={tl.colW} monthGroups={monthGroups} onEdit={editHours} colored={coloredCells} ri={ri} ui={fillUi} quiet={quietCells} onBooking={openBooking} />
+                        {row.extras?.map(x => (
+                          <HoursCellsRow key={x.key} height={SUB_H} scale={hoursScale} colW={tl.colW} monthGroups={monthGroups} onEdit={editHours} quiet={quietCells}
+                            row={{ ...row, key: x.key, kind: "profile", dashed: undefined, cells: { values: x.values, readOnly: true, category: x.category === "booking-red" ? "red" : x.category === "booking-purple" ? "purple" : "blue" } } as FlatRow} />
+                        ))}
+                      </Fragment>
+                    ))}
                 </div>
               </div>
 
@@ -1711,7 +2191,82 @@ export function BookingEngineScreen({
             onShow: () => { setMisRole(null); if (r.weekStart !== undefined) setFocusWeek({ week: r.weekStart, n: Date.now() }); r.onShow?.(); },
           })),
         };
-        return <MisalignmentSidePanel open={!!data} onClose={() => setMisRole(null)} data={data} />;
+        return <MisalignmentSidePanel open={!!data} onClose={() => setMisRole(null)} data={data} onFix={fixMisalignments && editableHours && data ? () => setFixRole(role!.id) : undefined} />;
+      })()}
+
+      {/* Fix misalignments: opened by the Fix button of the Misalignments panel, over an overlay */}
+      {fixMisalignments && fixBase && fixModel && (
+        <FixMisalignmentsModal
+          open={!!fixRole} onClose={() => setFixRole(null)}
+          bookedWms={fixBase.bookings.map(b => b.name)}
+          requestedHours={sumHours(fixModel.requested)} bookedHours={sumHours(fixModel.booked)}
+          missingHours={fixModel.requested.reduce((n, r, w) => n + Math.max(0, r - (fixModel.booked[w] ?? 0)), 0)}
+          excessHours={fixModel.booked.reduce((n, b, w) => n + Math.max(0, b - (fixModel.requested[w] ?? 0)), 0)}
+          onAdjustRole={adjustRole} onAdjustBookings={adjustBookings}
+        />
+      )}
+
+      {/* Row menu (rowMenus): the actions of the ⋮ that was clicked */}
+      {menu && (
+        <>
+          <div style={{ position: "fixed", inset: 0, zIndex: 60 }} onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null); }} />
+          <div style={{ position: "fixed", zIndex: 61, width: 300, left: Math.max(8, Math.min(menu.left, window.innerWidth - 308)), top: Math.max(8, Math.min(menu.top - 4, window.innerHeight - 290)) }}>
+            <DropdownActions items={menuItems(menu.target)} onSelect={id => runMenu(menu.target, id)} />
+          </div>
+        </>
+      )}
+
+      {/* Create Booking: the Booking side panel, for the engagement / role / person of the row */}
+      <BookingSidePanel
+        open={!!createFor} onClose={() => setCreateFor(null)} tab="create-single"
+        data={{ wmName: createFor?.wm, roleName: createFor?.role, engagementName: createFor?.engagement, onSave: () => setCreateFor(null) }}
+      />
+
+      {/* Booking cells (quietCells): the Booking side panel of the booking whose dot area was clicked */}
+      {quietCells && bookingOpen && bookingPanel && (
+        <BookingSidePanel
+          key={`${bookingOpen.roleId}:${bookingOpen.bi}`} open onClose={closeBooking} tab={bookingOpen.tab}
+          data={{
+            ...bookingPanel.data,
+            onEdit: () => setBookingOpen(o => (o ? { ...o, tab: "edit" } : o)),
+            onSave: closeBooking,
+            // Clone: the same person on the same role with the same hours, as a new booking
+            onClone: () => {
+              const { role, booking } = bookingPanel;
+              setAddedBookings(a => ({ ...a, [role.id]: [...(a[role.id] ?? []), { ...booking, weekHours: [...(booking.weekHours ?? [])], ganttPills: [], misaligned: undefined, misalignedWeeks: undefined, fields: undefined }] }));
+              setExpandedRoles(prev => new Set(prev).add(role.id));
+              closeBooking();
+            },
+            // Reassign: the Reassign booking panel (bulk) for this person
+            onReassign: () => { setReassign({ name: bookingPanel.booking.name, roleId: bookingPanel.role.id, bi: bookingOpen.bi }); closeBooking(); },
+            // Remove: the booking keeps its row with no hours
+            onRemove: () => { editHours({ kind: "booking", roleId: bookingPanel.role.id, bi: bookingOpen.bi }, Array.from({ length: TIMELINE_DAYS / 7 }, () => 0)); closeBooking(); },
+          }}
+        />
+      )}
+
+      {/* Reassign all bookings to…: the Reassign booking side panel (bulk): the person's bookings and who they go to */}
+      {reassign && (() => {
+        const eng = engagements.find(e => e.roles.some(r => r.id === reassign.roleId));
+        const role = eng?.roles.find(r => r.id === reassign.roleId);
+        const mine = engagements.flatMap(e => e.roles.flatMap(r => r.bookings.filter(b => b.name === reassign.name).map(b => ({ e, r, b }))));
+        const fmt = (col: number) => addDays(ganttStart, col).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+        const bulk = mine.map(({ e, r, b }) => {
+          const ps = b.ganttPills ?? [];
+          const a = ps.length ? Math.min(...ps.map(p => p.startCol)) : 0, z = ps.length ? Math.max(...ps.map(p => p.startCol + p.spanCols - 1)) : 0;
+          return { booking: `${e.name} - ${r.name}`, role: r.name, category: "Booking", dates: ps.length ? `${fmt(a)} - ${fmt(z)}` : "-", hours: parseFloat(b.hours) || 0 };
+        });
+        return (
+          <ReassignSidePanel
+            open variant="bulk" onClose={() => setReassign(null)}
+            data={{
+              roleTitle: role?.name ?? "", fromName: reassign.name, bookingCount: bulk.length, bulkBookings: bulk,
+              candidates: REASSIGN_CANDIDATES.filter(c => c.name !== reassign.name),
+              onReassign: id => { const c = REASSIGN_CANDIDATES.find(x => x.id === id); if (c) setRenames(r => ({ ...r, [reassign.name]: c.name })); setReassign(null); },
+              onCancel: () => setReassign(null),
+            }}
+          />
+        );
       })()}
 
       {/* Overbookings panel: opened by the warning icon of a booking (profile row) */}

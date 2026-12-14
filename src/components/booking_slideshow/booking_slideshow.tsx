@@ -38,6 +38,8 @@ export type BookingSlideshowRule = {
   endDate:   string;
   /** Optional value displayed in the hours/load input */
   value?:    string;
+  /** Total hours of the rule, shown under "Total" in the read-only details (default "—") */
+  total?:    string;
 };
 
 export type BookingSlideshowNote = {
@@ -53,6 +55,8 @@ export type BookingSlideshowHistoryAction =
   | { type: "multiple"; actor: string; initials: string; date: string; fields: { name: string; from: string; to: string }[] };
 
 export type BookingSlideshowProps = {
+  /** The rule (1-based) the carousel opens on (default 1) */
+  initialRule?: number;
   /** Currently active tab */
   tab?: BookingSlideshowTab;
   /** Called when tab changes */
@@ -290,7 +294,7 @@ function ReadOnlyDetailsContent({
           <span style={bodyBold}>{currentRule.startDate} - {currentRule.endDate}</span>
           <div style={{ display: "flex", gap: 24 }}>
             <span style={bodyBold}>{currentRule.value ?? "100"}</span>
-            <span style={bodyBold}>—</span>
+            <span style={bodyBold}>{currentRule.total ?? "—"}</span>
           </div>
         </div>
       </div>
@@ -579,9 +583,10 @@ export function BookingSlideshow({
   notesCount,
   width = 352,
   readOnly = false,
+  initialRule = 1,
 }: BookingSlideshowProps) {
   const [internalTab, setInternalTab] = useState<BookingSlideshowTab>(tabProp ?? "details");
-  const [ruleIndex, setRuleIndex]     = useState(1);
+  const [ruleIndex, setRuleIndex]     = useState(Math.min(Math.max(1, initialRule), Math.max(1, rules.length)));
 
   const total       = rules.length;
   const currentRule = rules[ruleIndex - 1];

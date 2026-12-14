@@ -56,6 +56,8 @@ export type BookingPillProps = {
   nonDemand?: boolean;
   /** Show other-bookings icon (shown) before label */
   otherBookings?: boolean;
+  /** With otherBookings: the eye becomes a button (hides this booking again). The click does not reach the pill. */
+  onOtherBookingsClick?: () => void;
   size?: BookingPillSize;
   /** Additional CSS classes */
   className?: string;
@@ -70,6 +72,7 @@ export function BookingPill({
   hours,
   nonDemand = false,
   otherBookings = false,
+  onOtherBookingsClick,
   size = "regular",
   className,
   onClick,
@@ -101,9 +104,17 @@ export function BookingPill({
     >
       {/* Row 1 — label (+ optional icons) */}
       <div className={css.labelRow}>
-        {otherBookings && (
+        {otherBookings && (onOtherBookingsClick ? (
+          <button
+            type="button" aria-label="Hide this booking" title="Hide this booking"
+            onClick={e => { e.stopPropagation(); onOtherBookingsClick(); }}
+            style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 0, border: "none", background: "none", cursor: "pointer", color: "inherit", flexShrink: 0 }}
+          >
+            <Icon name="shown" size={14} className={css.labelIcon} />
+          </button>
+        ) : (
           <Icon name="shown" size={14} className={css.labelIcon} />
-        )}
+        ))}
         {nonDemand && (
           <Icon name="palm-tree" size={14} className={css.labelIcon} />
         )}

@@ -133,6 +133,8 @@ export type BookingSidePanelData = {
   notes?:            BookingSlideshowNote[];
   history?:          BookingSlideshowHistoryAction[];
   notesCount?:       number;
+  /** The rule (1-based) the carousel opens on */
+  activeRule?:       number;
   // Callbacks
   onEdit?:           () => void;
   onClone?:          () => void;
@@ -177,6 +179,7 @@ function ViewHeader({ data, tab, onTabChange, onClose }: {
       <div style={{ marginTop: 12 }}>
         <BookingSlideshow
           readOnly
+          initialRule={data.activeRule}
           tab={tab}
           onTabChange={onTabChange}
           rules={data.rules}
@@ -250,6 +253,7 @@ function BookingForm({ tab, data, onClose }: {
         {/* BookingSlideshow — editable mode (no tabs, shows form fields) */}
         <BookingSlideshow
           readOnly={false}
+          initialRule={data.activeRule}
           rules={data.rules}
           category={data.bookingCategory}
           title={data.title}
