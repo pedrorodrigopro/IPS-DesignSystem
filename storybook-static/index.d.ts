@@ -158,7 +158,7 @@ export declare type BookingCategorySidePanelProps = {
     data?: BookingCategoryData;
 };
 
-export declare function BookingCell({ value, category, readOnly, deadline, onChange, className, }: BookingCellProps): default_2.JSX.Element;
+export declare function BookingCell({ value, category, readOnly, deadline, tone, quiet: quietProp, onDotClick, dotTitle, onChange, className, }: BookingCellProps): default_2.JSX.Element;
 
 export declare type BookingCellCategory = "blue" | "red" | "purple" | "empty";
 
@@ -171,12 +171,31 @@ export declare type BookingCellProps = {
     readOnly?: boolean;
     /** Show red deadline marker at bottom */
     deadline?: boolean;
+    /** Cell on a role / engagement coloured band (see BookingCellTone). Default: "default". */
+    tone?: BookingCellTone;
+    /**
+     * The quiet field look (always the case on a band): the number sits in a field that is visible at rest, a shade lighter on hover and outlined in blue while editing.
+     * With a category dot the cell has two areas: the field on top (edits the hours) and the whole bottom part with the dot, which can be a button of its own (onDotClick).
+     */
+    quiet?: boolean;
+    /** Quiet cells: the bottom part (the category dot area) is clickable: it gets a hover effect and calls this */
+    onDotClick?: () => void;
+    /** Tooltip of the dot area when it is clickable (default "Open booking") */
+    dotTitle?: string;
     /** Called when value changes */
     onChange?: (value: number) => void;
     className?: string;
 };
 
 export declare type BookingCellState = "default" | "read-only";
+
+/**
+ * Where the cell sits:
+ *  default     the grid cell (white, left border)
+ *  role        on a role's coloured band (the role pill's colour behind it): transparent cell, the number in a white box (still editable)
+ *  engagement  on an engagement's coloured band: transparent cell, read-only white number without a box
+ */
+export declare type BookingCellTone = "default" | "role" | "engagement";
 
 export declare type BookingEnginePreferences = {
     /** Calendar: hide weekends */
@@ -198,7 +217,7 @@ export declare type BookingEnginePreferencesSidePanelProps = {
     onChange?: (preferences: BookingEnginePreferences) => void;
 };
 
-export declare function BookingPill({ category, label, hours, nonDemand, otherBookings, size, className, onClick, }: BookingPillProps): default_2.JSX.Element;
+export declare function BookingPill({ category, label, hours, nonDemand, otherBookings, onOtherBookingsClick, size, className, onClick, }: BookingPillProps): default_2.JSX.Element;
 
 export declare type BookingPillCategory = "booking-blue" | "booking-red" | "booking-purple" | "engagement-booked" | "engagement-partial" | "role-booked" | "role-partial" | "pending" | "misaligned" | "hidden" | "preview";
 
@@ -212,6 +231,8 @@ export declare type BookingPillProps = {
     nonDemand?: boolean;
     /** Show other-bookings icon (shown) before label */
     otherBookings?: boolean;
+    /** With otherBookings: the eye becomes a button (hides this booking again). The click does not reach the pill. */
+    onOtherBookingsClick?: () => void;
     size?: BookingPillSize;
     /** Additional CSS classes */
     className?: string;
@@ -239,6 +260,8 @@ export declare type BookingSidePanelData = {
     notes?: BookingSlideshowNote[];
     history?: BookingSlideshowHistoryAction[];
     notesCount?: number;
+    /** The rule (1-based) the carousel opens on */
+    activeRule?: number;
     onEdit?: () => void;
     onClone?: () => void;
     onReassign?: () => void;
@@ -253,7 +276,7 @@ export declare type BookingSidePanelProps = {
     data?: BookingSidePanelData;
 };
 
-export declare function BookingSlideshow({ tab: tabProp, onTabChange, rules, showVisible, showPhase, phase, showDateCreated, dateCreated, category, categoryColor, title, description, notes, history, hidden, notesCount, width, readOnly, }: BookingSlideshowProps): default_2.JSX.Element;
+export declare function BookingSlideshow({ tab: tabProp, onTabChange, rules, showVisible, showPhase, phase, showDateCreated, dateCreated, category, categoryColor, title, description, notes, history, hidden, notesCount, width, readOnly, initialRule, }: BookingSlideshowProps): default_2.JSX.Element;
 
 export declare type BookingSlideshowHistoryAction = {
     type: "simple";
@@ -289,6 +312,8 @@ export declare type BookingSlideshowNote = {
 };
 
 export declare type BookingSlideshowProps = {
+    /** The rule (1-based) the carousel opens on (default 1) */
+    initialRule?: number;
     /** Currently active tab */
     tab?: BookingSlideshowTab;
     /** Called when tab changes */
@@ -337,6 +362,8 @@ export declare type BookingSlideshowRule = {
     endDate: string;
     /** Optional value displayed in the hours/load input */
     value?: string;
+    /** Total hours of the rule, shown under "Total" in the read-only details (default "—") */
+    total?: string;
 };
 
 export declare type BookingSlideshowTab = "details" | "notes" | "history";
@@ -546,6 +573,8 @@ export declare type DropdownItem = {
     subLabel?: string;
     /** Actions dropdown only: icon before the label (16px). The label may then wrap onto more lines, the icon stays on the first one. */
     icon?: IconName;
+    /** Actions dropdown only: greyed out and not clickable (e.g. an action that does not apply right now) */
+    disabled?: boolean;
 };
 
 export declare const DropdownMultiSelection: ({ items, selectedIds, onSelectionChange, searchable, className, }: DropdownMultiSelectionProps) => JSX.Element;
@@ -564,12 +593,14 @@ export declare type DropdownProps = {
     className?: string;
 };
 
-export declare const DropdownSelection: ({ items, selectedId, onSelect, className }: DropdownSelectionProps) => JSX.Element;
+export declare const DropdownSelection: ({ items, selectedId, onSelect, searchable, className }: DropdownSelectionProps) => JSX.Element;
 
 export declare type DropdownSelectionProps = {
     items: DropdownItem[];
     selectedId?: string;
     onSelect: (id: string) => void;
+    /** A search box on top filters the items by their label (default: off) */
+    searchable?: boolean;
     className?: string;
 };
 
