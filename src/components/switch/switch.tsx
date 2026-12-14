@@ -35,6 +35,8 @@ export type SwitchProps = {
   label?: string;
   showLabel?: boolean;
   layout?: SwitchLayout;
+  /** Label text style: regular (Body) or selected (Body selected, bold) */
+  labelStyle?: "regular" | "selected";
   disabled?: boolean;
   id?: string;
   className?: string;
@@ -91,6 +93,7 @@ export function Switch({
   label,
   showLabel = true,
   layout = "horizontal-left",
+  labelStyle = "regular",
   disabled = false,
   id: providedId,
   className,
@@ -144,7 +147,7 @@ export function Switch({
   const labelEl = showLabel && label ? (
     <label
       htmlFor={id}
-      className={classNames(css.label, disabled && css.labelDisabled)}
+      className={classNames(css.label, labelStyle === "selected" && css.labelSelected, disabled && css.labelDisabled)}
     >
       {label}
     </label>

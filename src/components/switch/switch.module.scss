@@ -66,6 +66,11 @@ $indicator-off: 2.4px; // same gap on both sides
   line-height: 1.2;
 }
 
+.labelSelected {
+  @include ts.body-selected; // 14px 700 (Body selected)
+  line-height: 1.2;
+}
+
 .labelDisabled {
   cursor: not-allowed;
 }

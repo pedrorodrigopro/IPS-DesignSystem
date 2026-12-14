@@ -13,3 +13,4 @@ export * from "./booking_engine_preferences_side_panel";
 export { TablePropertiesSidePanel } from "./table_properties_side_panel";
 export type { TablePropertiesSidePanelProps, TablePropertiesSidePanelData } from "./table_properties_side_panel";
 export * from "./relabel_custom_fields_side_panel";
+export * from "./projects_filters_side_panel";
