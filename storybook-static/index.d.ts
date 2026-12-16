@@ -60,6 +60,11 @@ export declare type ActionsProps = {
 
 export declare type ActionsVariant = "content" | "sticky-screen" | "sticky-panel";
 
+/** The rows that count (a language is picked), as they are applied */
+export declare const activeLanguageRows: (v: ProfilesFiltersValue) => LanguageFilterRow[];
+
+export declare const addLanguageRow: () => LanguageFilterRow;
+
 export declare const Alert: ({ type, layout, message, body, actions, onDismiss, onClose, rightContent, className, }: AlertProps) => JSX.Element;
 
 export declare type AlertAction = {
@@ -386,6 +391,15 @@ export declare type BreadcrumbsProps = {
     className?: string;
 };
 
+export declare type BulkBooking = {
+    booking: string;
+    role: string;
+    category: string;
+    categoryColor?: string;
+    dates: string;
+    hours: string | number;
+};
+
 export declare const Button: ForwardRefExoticComponent<ButtonProps & RefAttributes<HTMLButtonElement>>;
 
 export declare function ButtonGroup({ label, variant, onClick, onDropdownClick, disabled, info, fill, className, }: ButtonGroupProps): default_2.JSX.Element;
@@ -452,7 +466,7 @@ export declare type CalendarProps = {
 
 export declare type CalendarType = "date" | "range" | "date-time";
 
-export declare function Card({ variant, name, jobTitle, initials, avatarSrc, profileFlags, matchPercent, availabilityPercent, expanded: controlledExpanded, defaultExpanded, onExpandedChange, skillGroups, expandedSkillGroups, roleFields, actions, className, }: CardProps): default_2.JSX.Element;
+export declare function Card({ variant, name, jobTitle, initials, avatarSrc, profileFlags, matchPercent, availabilityPercent, expanded: controlledExpanded, defaultExpanded, onExpandedChange, skillGroups, expandedSkillGroups, roleFields, languages, actions, className, }: CardProps): default_2.JSX.Element;
 
 export declare type CardActions = {
     step?: ResourcingStep;
@@ -493,11 +507,16 @@ export declare type CardProps = {
     skillGroups?: SkillGroup[];
     expandedSkillGroups?: SkillGroup[];
     roleFields?: RoleField[];
+    /** The person's languages (e.g. <LanguageLevels />): a "Languages" line under the skills */
+    languages?: default_2.ReactNode;
     actions?: CardActions;
     className?: string;
 };
 
 export declare type CardVariant = "match" | "directory";
+
+/** The account's enabled levels, lowest first (CEFR by default) */
+export declare const CEFR_LEVELS: string[];
 
 export declare const Checkbox: ({ label, subLabel, checked, indeterminate, disabled, layout, onChange, className, id, }: CheckboxProps) => JSX.Element;
 
@@ -539,9 +558,9 @@ export declare type DividerProps = {
 
 export declare type DividerType = "default" | "draggable";
 
-export declare const Dropdown: ({ children, className }: DropdownProps) => JSX.Element;
+export declare const Dropdown: ({ children, className }: DropdownProps) => default_2.JSX.Element;
 
-export declare const DropdownActions: ({ items, onSelect, className }: DropdownActionsProps) => JSX.Element;
+export declare const DropdownActions: ({ items, onSelect, className }: DropdownActionsProps) => default_2.JSX.Element;
 
 export declare type DropdownActionsProps = {
     items: DropdownItem[];
@@ -549,7 +568,7 @@ export declare type DropdownActionsProps = {
     className?: string;
 };
 
-export declare const DropdownBookingCategory: ({ items, selectedId, onSelect, className, }: DropdownBookingCategoryProps) => JSX.Element;
+export declare const DropdownBookingCategory: ({ items, selectedId, onSelect, className, }: DropdownBookingCategoryProps) => default_2.JSX.Element;
 
 export declare type DropdownBookingCategoryProps = {
     items: BookingCategoryItem[];
@@ -558,7 +577,7 @@ export declare type DropdownBookingCategoryProps = {
     className?: string;
 };
 
-export declare const DropdownIcons: ({ icons, selectedIcon, onSelect, className }: DropdownIconsProps) => JSX.Element;
+export declare const DropdownIcons: ({ icons, selectedIcon, onSelect, className }: DropdownIconsProps) => default_2.JSX.Element;
 
 export declare type DropdownIconsProps = {
     icons: IconName[];
@@ -575,15 +594,19 @@ export declare type DropdownItem = {
     icon?: IconName;
     /** Actions dropdown only: greyed out and not clickable (e.g. an action that does not apply right now) */
     disabled?: boolean;
+    /** Selection dropdown only: the item opens a second dropdown beside it with these items (a caret-right at its right); choosing one of them selects it */
+    submenu?: DropdownItem[];
 };
 
-export declare const DropdownMultiSelection: ({ items, selectedIds, onSelectionChange, searchable, className, }: DropdownMultiSelectionProps) => JSX.Element;
+export declare const DropdownMultiSelection: ({ items, selectedIds, onSelectionChange, searchable, autoFocusSearch, className, }: DropdownMultiSelectionProps) => default_2.JSX.Element;
 
 export declare type DropdownMultiSelectionProps = {
     items: DropdownItem[];
     selectedIds: string[];
     onSelectionChange: (ids: string[]) => void;
     searchable?: boolean;
+    /** The search box takes the focus as the dropdown opens, so typing filters the list right away */
+    autoFocusSearch?: boolean;
     className?: string;
 };
 
@@ -593,7 +616,7 @@ export declare type DropdownProps = {
     className?: string;
 };
 
-export declare const DropdownSelection: ({ items, selectedId, onSelect, searchable, className }: DropdownSelectionProps) => JSX.Element;
+export declare const DropdownSelection: ({ items, selectedId, onSelect, searchable, className }: DropdownSelectionProps) => default_2.JSX.Element;
 
 export declare type DropdownSelectionProps = {
     items: DropdownItem[];
@@ -604,7 +627,7 @@ export declare type DropdownSelectionProps = {
     className?: string;
 };
 
-export declare const DropdownTypeahead: ({ results, onSelect, onSeeAll, className, }: DropdownTypeaheadProps) => JSX.Element;
+export declare const DropdownTypeahead: ({ results, onSelect, onSeeAll, className, }: DropdownTypeaheadProps) => default_2.JSX.Element;
 
 export declare type DropdownTypeaheadProps = {
     results: TypeaheadResult[];
@@ -615,7 +638,7 @@ export declare type DropdownTypeaheadProps = {
 
 export declare type DropdownVariant = "actions" | "selection" | "multi" | "icons" | "booking-category" | "wm";
 
-export declare const DropdownWM: ({ items, selectedId, onSelect, searchable, className, }: DropdownWMProps) => JSX.Element;
+export declare const DropdownWM: ({ items, selectedId, onSelect, searchable, className, }: DropdownWMProps) => default_2.JSX.Element;
 
 export declare type DropdownWMProps = {
     items: WMItem[];
@@ -888,6 +911,74 @@ export declare function IssueIndicator({ issues, kind, potential }: {
 
 export declare type KPIType = "compliant" | "approved" | "exception" | "rejected" | "requested" | "condition-not-met";
 
+export declare const LANGUAGE_SKILLS: {
+    id: LanguageSkill; /** Pills, sort menu */
+    label: string; /** The filter's field labels */
+    fieldLabel: string;
+}[];
+
+export declare const LANGUAGE_SORT_PREFIX = "language:";
+
+/** A language of a person */
+export declare type LanguageEntry = {
+    language: string;
+    native?: boolean;
+    levels?: Partial<Record<LanguageSkill, string>>;
+};
+
+export declare function LanguageFilter({ rows, onChange, languageOptions, levels, languageLevels, layout }: LanguageFilterProps): default_2.JSX.Element;
+
+export declare type LanguageFilterProps = {
+    rows: LanguageFilterRow[];
+    onChange: (rows: LanguageFilterRow[]) => void;
+    /** Languages that can be picked */
+    languageOptions: string[];
+    /** The account's enabled levels, lowest first (default A1–C2) */
+    levels?: string[];
+    /** Level controls (Native + the four levels): off = the rows only pick the language (default on) */
+    languageLevels?: boolean;
+    layout?: "inline" | "stacked";
+};
+
+/** One row of the Languages filter: the language and Native, or minimum levels per skill (never both) */
+export declare type LanguageFilterRow = {
+    language: string;
+    native: boolean;
+    levels: Partial<Record<LanguageSkill, string>>;
+};
+
+/** Human text of a language row: "English, speaking at least B2", "English, native", "English" */
+export declare function languageFilterText(row: LanguageFilterRow): string;
+
+/** A language that is part of the filter: its pill is highlighted and shows the level that matters */
+export declare type LanguageFocus = {
+    language: string;
+    native?: boolean;
+    skill?: LanguageSkill;
+};
+
+export declare function LanguageLevels({ languages, focus, max, className }: LanguageLevelsProps): default_2.JSX.Element;
+
+export declare type LanguageLevelsProps = {
+    languages: LanguageEntry[];
+    /** Languages in the active filter: highlighted, first, and showing the level that matters (sorting does not highlight) */
+    focus?: LanguageFocus[];
+    /** Pills shown before "+N" (default: all) */
+    max?: number;
+    className?: string;
+};
+
+/** The level of a skill the way a requirement reads it, as a position in the scale: -1 = nothing to compare. Native counts as the top. */
+export declare function languageRank(e: LanguageEntry, skill: LanguageSkill, scale?: string[]): number;
+
+export declare type LanguageSkill = "general" | "reading" | "writing" | "speaking";
+
+/** Sort options for the languages that exist on the people shown: one item per language (the most spoken first) that opens a submenu with Knowledge / Reading / Writing / Speaking proficiency, high to low */
+export declare function languageSortItems(people: LanguageEntry[][]): DropdownItem[];
+
+/** What a sort by a language's level compares: higher = more proficient, -1 = no level (last) */
+export declare function languageSortRank(languages: LanguageEntry[], language: string, skill: LanguageSkill, scale?: string[]): number;
+
 export declare function Layout({ variant, children, sidebar, rightPanel, className, }: LayoutProps): default_2.JSX.Element;
 
 export declare type LayoutProps = {
@@ -924,6 +1015,9 @@ export declare type MarketplaceNavItem = {
     icon: IconName;
     label: string;
 };
+
+/** Does the person meet a filter row? (one language entry meets all of the row's conditions) */
+export declare function meetsLanguageFilter(languages: LanguageEntry[], row: LanguageFilterRow, scale?: string[]): boolean;
 
 export declare type MisalignmentItem = {
     fieldName: string;
@@ -1043,7 +1137,11 @@ export declare type NavItem = {
     label: string;
 };
 
+export declare const NO_PROFILES_FILTERS: ProfilesFiltersValue;
+
 export declare const NO_PROJECTS_FILTERS: ProjectsFiltersValue;
+
+export declare const NO_WORKFORCE_FILTERS: WorkforceFiltersValue;
 
 export declare type NotificationAction = {
     label: string;
@@ -1128,6 +1226,42 @@ export declare type NotificationsSidePanelProps = {
     data?: NotificationsSidePanelData;
 };
 
+export declare type OverbookingItem = {
+    roleName: string;
+    bookingLabel: string;
+    bookingCategory?: BookingPillCategory;
+    onEdit?: () => void;
+    onRemove?: () => void;
+};
+
+export declare type OverbookingRange = {
+    id: string;
+    dateRange: string;
+    subtitle: string;
+    /** Overbooking range the week falls in (defined by the account): colours the warning icon like the calendar bar. Default "warning" */
+    level?: "warning" | "error";
+    items: OverbookingItem[];
+    onShow?: () => void;
+};
+
+export declare function OverbookingSidePanel({ open, onClose, data, }: OverbookingSidePanelProps): default_2.JSX.Element;
+
+export declare type OverbookingSidePanelData = {
+    personName: string;
+    bookingsFrom?: string;
+    sortValue?: string;
+    ranges: OverbookingRange[];
+    /** Potential overbookings (the suggested workforce member's calendar colliding with the role's availability rules): the subtitle reads "Potential overbookings" and the count "N potential overbooking ranges" */
+    potential?: boolean;
+    onClose?: () => void;
+};
+
+export declare type OverbookingSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    data?: OverbookingSidePanelData;
+};
+
 export declare function Page({ navbar, variant, children, sidebar, rightPanel, className, }: PageProps): default_2.JSX.Element;
 
 export declare function PageHeader({ breadcrumbs, title, actions, headerRight, wfState, activityTag, subtitleItems, className, }: PageHeaderProps): default_2.JSX.Element;
@@ -1168,6 +1302,12 @@ export declare type PaginationProps = {
 };
 
 export declare type PaginationSize = "regular" | "small";
+
+/** "language:English:speaking" → { language, skill }; anything else → null */
+export declare function parseLanguageSort(id: string): {
+    language: string;
+    skill: LanguageSkill;
+} | null;
 
 export declare const PillActivityTag: ({ label, size, className }: PillActivityTagProps) => JSX.Element;
 
@@ -1467,6 +1607,39 @@ declare type ProfileIconsProps = ProfileIconFlags & {
     className?: string;
 };
 
+/** Applied filters as "field: value" pairs (for a Filters applied row); rows with no language are left out */
+export declare function profilesFilterPills(v: ProfilesFiltersValue): {
+    id: string;
+    field: string;
+    value: string;
+}[];
+
+export declare function ProfilesFiltersSidePanel({ open, onClose, value, onApply, onLive, languageOptions, levels, languageLevels, width }: ProfilesFiltersSidePanelProps): default_2.JSX.Element;
+
+export declare type ProfilesFiltersSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    /** What is applied now */
+    value?: ProfilesFiltersValue;
+    onApply: (value: ProfilesFiltersValue) => void;
+    /** With Auto refresh on: every change, as it is made */
+    onLive?: (value: ProfilesFiltersValue) => void;
+    /** Languages that can be picked; omit to hide the Languages section */
+    languageOptions?: string[];
+    /** The account's enabled language levels, lowest first (default A1–C2) */
+    levels?: string[];
+    /** Language levels are opt-in per account: off = the rows only pick the language (default on) */
+    languageLevels?: boolean;
+    width?: number;
+};
+
+export declare type ProfilesFiltersValue = {
+    term: string;
+    languages: LanguageFilterRow[];
+    /** The other selects (skills, member, ...): picked option ids, kept as they are */
+    others: Record<string, string[]>;
+};
+
 export declare function ProfileSidePanel({ open, onClose, onOpenProfile, onMatchingRoles, data, }: ProfileSidePanelProps): default_2.JSX.Element;
 
 export declare type ProfileSidePanelData = {
@@ -1555,7 +1728,7 @@ export declare function projectsFilterPills(v: ProjectsFiltersValue, options?: R
     value: string;
 }[];
 
-export declare function ProjectsFiltersSidePanel({ open, onClose, value, onApply, onLive, options, liveFields, onUnavailable, savedFilters, onRemoveSaved, onShareSaved, onSave, width, }: ProjectsFiltersSidePanelProps): default_2.JSX.Element;
+export declare function ProjectsFiltersSidePanel({ open, onClose, value, onApply, onLive, options, liveFields, onUnavailable, savedFilters, onRemoveSaved, onShareSaved, onSave, width, sections, }: ProjectsFiltersSidePanelProps): default_2.JSX.Element;
 
 export declare type ProjectsFiltersSidePanelProps = {
     open: boolean;
@@ -1579,6 +1752,11 @@ export declare type ProjectsFiltersSidePanelProps = {
     onSave?: (value: ProjectsFiltersValue) => void;
     /** Panel width in px (default: 1120, or the window minus 60) */
     width?: number;
+    /**
+     * What the panel shows: "all" (default) = the Engagements accordion, the Roles section and the Saved filters accordion;
+     * "roles" = only the Roles section (for a screen that lists roles, like the Workflow Roles tab).
+     */
+    sections?: "all" | "roles";
 };
 
 export declare type ProjectsFiltersValue = {
@@ -1632,10 +1810,16 @@ export declare type PrototypeGuideProps = {
     defaultEnabled?: boolean;
     /** A counter: every time it changes (to a non-zero value) the tour switches itself off, e.g. when the story the prototype tells is over. The user can switch it on again. */
     offSignal?: number;
-    /** Extra buttons at the right of the tour bar (shown whether or not the tour is on), e.g. a prototype's "Map" */
+    /** Extra controls at the right of the tour bar (shown whether or not the tour is on), e.g. a prototype's "Map". A button (`onClick`), or a selector (`options` + `onSelect`: `label` is the selected value shown in the field) */
     barActions?: {
         label: string;
-        onClick: () => void;
+        onClick?: () => void;
+        options?: {
+            id: string;
+            label: string;
+        }[];
+        selectedId?: string;
+        onSelect?: (id: string) => void;
     }[];
     children: default_2.ReactNode;
 };
@@ -1685,6 +1869,48 @@ export declare type RadioProps = {
     id?: string;
 };
 
+export declare type ReassignCandidate = {
+    id: string;
+    name: string;
+    initials: string;
+    email?: string;
+    grade?: string;
+    match?: number;
+    avail?: number;
+};
+
+export declare type ReassignListTab = "shortlist" | "matches" | "other";
+
+export declare type ReassignScope = "this" | "future" | "all";
+
+export declare function ReassignSidePanel({ open, onClose, variant, data, }: ReassignSidePanelProps): default_2.JSX.Element;
+
+export declare type ReassignSidePanelData = {
+    roleTitle: string;
+    fromName: string;
+    /** Bulk variant: number of selected bookings */
+    bookingCount?: number;
+    /** Bulk variant: selected bookings table */
+    bulkBookings?: BulkBooking[];
+    thisBookingDate?: string;
+    futureBookingDate?: string;
+    allBookingsDate?: string;
+    allBookingsCount?: number;
+    candidates?: ReassignCandidate[];
+    lastUpdated?: string;
+    onReassign?: (candidateId: string, scope: ReassignScope) => void;
+    onCancel?: () => void;
+};
+
+export declare type ReassignSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    variant?: ReassignVariant;
+    data?: ReassignSidePanelData;
+};
+
+export declare type ReassignVariant = "matches" | "other" | "loading" | "bulk";
+
 export declare function RelabelCustomFieldsSidePanel({ open, onClose, fieldLabel, items, labels, onApply }: RelabelCustomFieldsSidePanelProps): default_2.JSX.Element;
 
 export declare type RelabelCustomFieldsSidePanelProps = {
@@ -1704,6 +1930,12 @@ export declare type RelabelItem = {
     id: string;
     label: string;
 };
+
+/** Takes one filter out of a value (by the id of its pill) */
+export declare function removeProfilesFilter(v: ProfilesFiltersValue, id: string): ProfilesFiltersValue;
+
+/** Takes one filter out of a value (by the id of its pill) */
+export declare function removeWorkforceFilter(v: WorkforceFiltersValue, id: string): WorkforceFiltersValue;
 
 export declare type ReportStatusType = "ready" | "no-data" | "failed" | "pending" | "in-progress";
 
@@ -1847,6 +2079,8 @@ export declare type SearchFilterProps = {
     actions?: default_2.ReactNode;
     className?: string;
 };
+
+declare type SelectKey = "member" | "activity" | "skills" | "businessUnit" | "grade" | "category" | "visibility";
 
 export declare function SidePanel({ open, onClose, children, width, className, placement }: SidePanelProps): default_2.JSX.Element | null;
 
@@ -2009,8 +2243,8 @@ export declare type SmartAllocateSidePanelProps = {
     onClose: () => void;
     data?: SmartAllocateSidePanelData;
     onCreateScenario?: () => void;
-    /** Called when Fill & Book is clicked, with the number of checked staffed rows */
-    onFillBook?: (count: number) => void;
+    /** Called when Fill & Book is clicked, with the number of checked staffed rows and the ids of their vacancies */
+    onFillBook?: (count: number, vacancyIds: string[]) => void;
     /** Override the panel title (default "Smart allocate") */
     title?: string;
     /** Read-only AI Tuning summary (e.g. "Cost > Staffing Mix > Utilization"). Row hidden when omitted. */
@@ -2378,6 +2612,49 @@ export declare type WMItem = {
     isGroup?: boolean;
 };
 
+export declare function workforceFilterPills(v: WorkforceFiltersValue, options?: Partial<Record<SelectKey, DropdownItem[]>>): {
+    id: string;
+    field: string;
+    value: string;
+}[];
+
+export declare function WorkforceFiltersSidePanel({ open, onClose, value, onApply, onLive, options, savedFilters, onSave, width }: WorkforceFiltersSidePanelProps): default_2.JSX.Element;
+
+export declare type WorkforceFiltersSidePanelProps = {
+    open: boolean;
+    onClose: () => void;
+    /** What is applied now */
+    value?: WorkforceFiltersValue;
+    onApply: (value: WorkforceFiltersValue) => void;
+    /** With Auto refresh on: every change, as it is made */
+    onLive?: (value: WorkforceFiltersValue) => void;
+    /** Options per select, replacing the sample ones */
+    options?: Partial<Record<SelectKey, DropdownItem[]>>;
+    /** Saved filters accordion (default: 14 sample ones) */
+    savedFilters?: SavedFilter[];
+    onSave?: (value: WorkforceFiltersValue) => void;
+    /** Panel width in px (default: 1120, or the window minus 60) */
+    width?: number;
+};
+
+export declare type WorkforceFiltersValue = {
+    /** Workforce member: picked option ids */
+    member: string[];
+    activity: string[];
+    /** Free text (Term) */
+    term: string;
+    /** Daily availability requirement (% at least); null = not part of the filter (the slider shows 70, muted) */
+    availability: number | null;
+    /** Time rules switch + the rules */
+    timeRules: boolean;
+    rules: WorkforceTimeRule[];
+    skills: string[];
+    businessUnit: string[];
+    grade: string[];
+    category: string[];
+    visibility: string[];
+};
+
 export declare function WorkforceMember({ variant, name, initials, avatarSrc, hideAvatar, email, jobTitle, addedBy, datapoints, onClick, className, placeholder, suspended, interest, contractualTimeSlice, suggested, namedResource, }: WorkforceMemberProps): default_2.JSX.Element;
 
 export declare type WorkforceMemberProps = ProfileIconFlags & {
@@ -2403,5 +2680,13 @@ export declare type WorkforceMemberProps = ProfileIconFlags & {
 };
 
 export declare type WorkforceMemberVariant = "small-1line" | "small-2lines" | "small-3lines" | "big" | "card";
+
+export declare type WorkforceTimeRule = {
+    start: string;
+    end: string;
+    amount: string;
+    unit: string;
+    period: string;
+};
 
 export { }
