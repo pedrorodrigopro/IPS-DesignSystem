@@ -60,6 +60,7 @@ export const ROLE_FILTER_FIELDS: ProjectsFilterField[] = [
   f("role", "targetAllocation", "Target allocation"), f("role", "startingSoon", "Starting soon", "check"), f("role", "jobCode", "Job code"), f("role", "sourceId", "Source ID"),
   f("role", "owner", "Owner"), f("role", "participant", "Participant"), f("role", "principalOwner", "Principal Owner"), f("role", "requestedBy", "Requested by"),
   f("role", "serviceLineGroup", "Service Line Group"),
+  f("role", "assignee", "Assignee"), f("role", "delta", "Delta", "yesno"),
 ];
 
 const PEOPLE: DropdownItem[] = ["Charlie Parker", "Megan Taylor", "Spencer Harmon", "Santi Angulo", "Alexandra I. Poane"].map(n => ({ id: n, label: n }));
@@ -75,7 +76,7 @@ const STARTS: DropdownItem[] = [["30", "Next 30 days"], ["60", "Next 60 days"], 
 const DEFAULT_OPTIONS: Record<string, DropdownItem[]> = {
   template: items("Standard engagement", "Audit engagement", "Advisory engagement"), state: items("Open", "Draft", "Closed"), startsWithin: STARTS, workflowState: WORKFLOW_STATES,
   targetAllocation: items("2025", "2026", "2027", "2028", "2029"), jobCode: items("JC-100", "JC-200", "JC-300"), sourceId: items("SRC-1001", "SRC-1002", "SRC-1003"),
-  owner: PEOPLE, participant: PEOPLE, principalOwner: PEOPLE, requestedBy: PEOPLE, serviceLineGroup: items("Tax", "Audit", "Advisory", "Consulting", "Legal"),
+  owner: PEOPLE, participant: PEOPLE, principalOwner: PEOPLE, requestedBy: PEOPLE, assignee: PEOPLE, serviceLineGroup: items("Tax", "Audit", "Advisory", "Consulting", "Legal"),
 };
 
 export type ProjectsFiltersSidePanelProps = {
@@ -100,6 +101,11 @@ export type ProjectsFiltersSidePanelProps = {
   onSave?: (value: ProjectsFiltersValue) => void;
   /** Panel width in px (default: 1120, or the window minus 60) */
   width?: number;
+  /**
+   * What the panel shows: "all" (default) = the Engagements accordion, the Roles section and the Saved filters accordion;
+   * "roles" = only the Roles section (for a screen that lists roles, like the Workflow Roles tab).
+   */
+  sections?: "all" | "roles";
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -127,7 +133,7 @@ export function projectsFilterPills(v: ProjectsFiltersValue, options: Record<str
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function ProjectsFiltersSidePanel({
-  open, onClose, value = NO_PROJECTS_FILTERS, onApply, onLive, options = {}, liveFields, onUnavailable, savedFilters, onRemoveSaved, onShareSaved, onSave, width,
+  open, onClose, value = NO_PROJECTS_FILTERS, onApply, onLive, options = {}, liveFields, onUnavailable, savedFilters, onRemoveSaved, onShareSaved, onSave, width, sections = "all",
 }: ProjectsFiltersSidePanelProps) {
   const [draft, setDraft] = useState<ProjectsFiltersValue>(value);
   const [auto, setAuto] = useState(false);
@@ -180,7 +186,8 @@ export function ProjectsFiltersSidePanel({
         {fd.kind === "date"
           // "Starts within": a date-style field that offers the periods
           ? <div onClick={e => { if (!(e.target as HTMLElement).closest("button") && !disabled) click(); }}>
-              <Input label={fd.label} rightIcon="calendar" value={summary(fd)} disabled={disabled} readOnly onChange={() => {}} onClear={ids.length ? () => setField(fd.id, []) : undefined} />
+              {/* Not readOnly (that style has no stroke): typing is ignored, the field is filled from the periods it offers */}
+              <Input label={fd.label} rightIcon="calendar" value={summary(fd)} disabled={disabled} onChange={() => {}} onClear={ids.length ? () => setField(fd.id, []) : undefined} />
             </div>
           : <InputSelect label={fd.label} value={summary(fd)} disabled={disabled} onClick={click} onClear={ids.length ? () => setField(fd.id, []) : undefined} />}
         {isOpen && !disabled && (
@@ -189,7 +196,7 @@ export function ProjectsFiltersSidePanel({
             <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 10, marginTop: 4 }}>
               {fd.kind === "date"
                 ? <DropdownSelection items={optionsOf(fd)} selectedId={ids[0]} onSelect={id => { setField(fd.id, [id]); setOpenId(null); }} />
-                : <DropdownMultiSelection items={optionsOf(fd)} selectedIds={ids} onSelectionChange={next => setField(fd.id, next)} />}
+                : <DropdownMultiSelection items={optionsOf(fd)} selectedIds={ids} autoFocusSearch onSelectionChange={next => setField(fd.id, next)} />}
             </div>
           </>
         )}
@@ -219,26 +226,33 @@ export function ProjectsFiltersSidePanel({
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: "16px 24px", display: "flex", flexDirection: "column", gap: 24 }}>
-          {/* Engagements */}
-          <section aria-label="Engagement filters">
-            <Accordion title="Engagements" size="body" defaultExpanded>
-              <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 8 }}>
-                <InputSearch value={draft.engagementTerm} placeholder="Search" onChange={e => change({ ...draft, engagementTerm: e.target.value })} onClear={() => change({ ...draft, engagementTerm: "" })} />
-                {grid(ENGAGEMENT_FILTER_FIELDS, false)}
-              </div>
-            </Accordion>
-          </section>
+          {sections === "all" && (
+            <>
+              {/* Engagements */}
+              <section aria-label="Engagement filters">
+                <Accordion title="Engagements" size="body" defaultExpanded>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 8 }}>
+                    <InputSearch value={draft.engagementTerm} placeholder="Search" onChange={e => change({ ...draft, engagementTerm: e.target.value })} onClear={() => change({ ...draft, engagementTerm: "" })} />
+                    {grid(ENGAGEMENT_FILTER_FIELDS, false)}
+                  </div>
+                </Accordion>
+              </section>
 
-          <div style={{ height: 1, background: "var(--palette-neutral-0)", flexShrink: 0 }} />
+              <div style={{ height: 1, background: "var(--palette-neutral-0)", flexShrink: 0 }} />
+            </>
+          )}
 
           {/* Roles */}
           <section style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label="Role filters">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Switch checked={draft.rolesOn} onChange={on => change({ ...draft, rolesOn: on })} label="Roles" labelStyle="selected" showLabel layout="horizontal-left" />
-              <Tooltip content="Switch off to leave the role filters out" placement="up-center" maxWidth={240}>
-                <span role="img" aria-label="Switch off to leave the role filters out" style={{ display: "inline-flex" }}><Icon name="info" size={16} /></span>
-              </Tooltip>
-            </div>
+            {/* Roles only: the section is the whole panel, so there is no Roles label, info icon or switch to leave it out */}
+            {sections === "all" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Switch checked={draft.rolesOn} onChange={on => change({ ...draft, rolesOn: on })} label="Roles" labelStyle="selected" showLabel layout="horizontal-left" />
+                <Tooltip content="Switch off to leave the role filters out" placement="up-center" maxWidth={240}>
+                  <span role="img" aria-label="Switch off to leave the role filters out" style={{ display: "inline-flex" }}><Icon name="info" size={16} /></span>
+                </Tooltip>
+              </div>
+            )}
             <div style={draft.rolesOn ? undefined : { opacity: 0.5, pointerEvents: "none" }} aria-disabled={!draft.rolesOn}>
               <InputSearch value={draft.roleTerm} placeholder="Search" onChange={e => change({ ...draft, roleTerm: e.target.value })} onClear={() => change({ ...draft, roleTerm: "" })} />
             </div>
@@ -246,10 +260,12 @@ export function ProjectsFiltersSidePanel({
           </section>
         </div>
 
-        <div style={{ margin: "0 24px", paddingTop: 16, flexShrink: 0, borderTop: "1px solid var(--palette-neutral-0)" }}>
-          <SavedFilters filters={saved} defaultExpanded={false}
-            onRemove={id => { setSaved(list => list.filter(s => s.id !== id)); onRemoveSaved?.(id); }} onShare={onShareSaved} />
-        </div>
+        {sections === "all" && (
+          <div style={{ margin: "0 24px", paddingTop: 16, flexShrink: 0, borderTop: "1px solid var(--palette-neutral-0)" }}>
+            <SavedFilters filters={saved} defaultExpanded={false}
+              onRemove={id => { setSaved(list => list.filter(s => s.id !== id)); onRemoveSaved?.(id); }} onShare={onShareSaved} />
+          </div>
+        )}
         <Actions variant="sticky-panel"
           leftActions={[{ label: "Cancel", variant: "secondary", onClick: onClose }]}
           rightActions={[

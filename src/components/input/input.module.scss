@@ -322,6 +322,7 @@
   gap: 4px;
   flex: 1;
   min-width: 0;
+  white-space: nowrap; // one line: the value is cut with an ellipsis when the field is too narrow
 }
 
 // Inline label portion — body-unselected: regular weight
@@ -334,4 +335,6 @@
 .inlineValue {
   @include ts.body-selected; // 14px / Bold / 115%
   color: var(--palette-blue-0);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

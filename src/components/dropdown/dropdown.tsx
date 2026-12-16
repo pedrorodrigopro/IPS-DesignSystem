@@ -8,7 +8,7 @@
 //   Line 2: label-regular (12px/400), --palette-blue-2
 //   Selected: checkmark + body-selected (14px/Bold)
 import classNames from "classnames";
-import { ReactNode, useState } from "react";
+import React, { ReactNode, useState } from "react";
 import { Avatar } from "../avatar/avatar";
 import { Icon, IconName } from "../icon/icon";
 import css from "./dropdown.module.scss";
@@ -23,6 +23,8 @@ export type DropdownItem = {
   icon?: IconName;
   /** Actions dropdown only: greyed out and not clickable (e.g. an action that does not apply right now) */
   disabled?: boolean;
+  /** Selection dropdown only: the item opens a second dropdown beside it with these items (a caret-right at its right); choosing one of them selects it */
+  submenu?: DropdownItem[];
 };
 
 // ── Actions dropdown ──────────────────────────────────────────────────────────
@@ -71,7 +73,10 @@ export type DropdownSelectionProps = {
 
 export const DropdownSelection = ({ items, selectedId, onSelect, searchable = false, className }: DropdownSelectionProps) => {
   const [query, setQuery] = useState("");
+  // The item whose submenu is open, and how far down the card it goes (beside its item)
+  const [sub, setSub] = useState<{ id: string; top: number } | null>(null);
   const shown = searchable ? items.filter(i => i.label.toLowerCase().includes(query.toLowerCase())) : items;
+  const subItem = sub ? items.find(i => i.id === sub.id) : undefined;
   return (
   <div className={classNames(css.card, className)}>
     {searchable && (
@@ -81,7 +86,7 @@ export const DropdownSelection = ({ items, selectedId, onSelect, searchable = fa
           className={css.searchInput}
           placeholder="Search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setSub(null); }}
           aria-label="Search"
         />
         <Icon name="search" size={16} className={css.searchIcon} />
@@ -89,14 +94,20 @@ export const DropdownSelection = ({ items, selectedId, onSelect, searchable = fa
     )}
     <div className={css.list}>
       {shown.map((item) => {
-        const isSelected = item.id === selectedId;
+        const hasSub = !!item.submenu?.length;
+        const isSelected = hasSub ? item.submenu!.some(s => s.id === selectedId) : item.id === selectedId;
         return (
           <button
             key={item.id}
             type="button"
             className={classNames(css.item, css.itemSelection)}
-            onClick={() => onSelect(item.id)}
+            onClick={(e) => {
+              if (!hasSub) { onSelect(item.id); return; }
+              setSub(sub?.id === item.id ? null : { id: item.id, top: e.currentTarget.offsetTop - 8 });
+            }}
             aria-pressed={isSelected}
+            aria-haspopup={hasSub ? "menu" : undefined}
+            aria-expanded={hasSub ? sub?.id === item.id : undefined}
           >
             <span className={css.checkSlot}>
               {isSelected && <Icon name="check" size={16} className={css.checkIcon} />}
@@ -107,10 +118,16 @@ export const DropdownSelection = ({ items, selectedId, onSelect, searchable = fa
               </span>
               {item.subLabel && <span className={css.line2}>{item.subLabel}</span>}
             </span>
+            {hasSub && <Icon name="caret-right" size={16} className={css.submenuIcon} />}
           </button>
         );
       })}
     </div>
+    {sub && subItem?.submenu && (
+      <div style={{ position: "absolute", top: sub.top, left: "calc(100% + 4px)", zIndex: 10 }}>
+        <DropdownSelection items={subItem.submenu} selectedId={selectedId} onSelect={(id) => { setSub(null); onSelect(id); }} />
+      </div>
+    )}
   </div>
   );
 };
@@ -139,6 +156,8 @@ export type DropdownMultiSelectionProps = {
   selectedIds: string[];
   onSelectionChange: (ids: string[]) => void;
   searchable?: boolean;
+  /** The search box takes the focus as the dropdown opens, so typing filters the list right away */
+  autoFocusSearch?: boolean;
   className?: string;
 };
 
@@ -147,6 +166,7 @@ export const DropdownMultiSelection = ({
   selectedIds,
   onSelectionChange,
   searchable = true,
+  autoFocusSearch = false,
   className,
 }: DropdownMultiSelectionProps) => {
   const [query, setQuery] = useState("");
@@ -177,6 +197,7 @@ export const DropdownMultiSelection = ({
             className={css.searchInput}
             placeholder="Search"
             value={query}
+            autoFocus={autoFocusSearch}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search"
           />

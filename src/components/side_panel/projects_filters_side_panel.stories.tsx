@@ -46,3 +46,24 @@ export const ProjectsFilters: StoryFn = () => {
     </div>
   );
 };
+
+export const RolesOnly: StoryFn = () => {
+  const [open, setOpen] = useState(true);
+  const [applied, setApplied] = useState<ProjectsFiltersValue>(NO_PROJECTS_FILTERS);
+  const pills = projectsFilterPills(applied);
+  return (
+    <div style={{ display: "flex", height: "100vh", background: "var(--palette-neutral-2)" }}>
+      <Navbar activeId="workflow" />
+      <div style={{ flex: 1, padding: 32, display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {pills.length > 0 && <FiltersApplied filters={pills} onRemove={id => setApplied(v => id === "roleTerm" ? { ...v, roleTerm: "" } : { ...v, fields: { ...v.fields, [id]: [] } })} onClearAll={() => setApplied(NO_PROJECTS_FILTERS)} />}
+          <div style={{ marginLeft: "auto" }}>
+            <Button kind="icon" size="regular" title="Filter" onClick={() => setOpen(true)}><Icon name={pills.length ? "filter-applied" : "filter"} size={16} /></Button>
+          </div>
+        </div>
+      </div>
+      <ProjectsFiltersSidePanel sections="roles" open={open} onClose={() => setOpen(false)} value={applied} onApply={v => { setApplied(v); setOpen(false); }} />
+    </div>
+  );
+};
+RolesOnly.parameters = { docs: { description: { story: "`sections=\"roles\"`: only the Roles section (no Engagements accordion, no Saved filters), for a screen that lists roles such as the Workflow Roles tab. Assignee (select) and Delta (Yes / No) are role filters too." } } };

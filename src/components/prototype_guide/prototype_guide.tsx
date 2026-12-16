@@ -66,8 +66,8 @@ export type PrototypeGuideProps = {
   defaultEnabled?: boolean;
   /** A counter: every time it changes (to a non-zero value) the tour switches itself off, e.g. when the story the prototype tells is over. The user can switch it on again. */
   offSignal?: number;
-  /** Extra buttons at the right of the tour bar (shown whether or not the tour is on), e.g. a prototype's "Map" */
-  barActions?: { label: string; onClick: () => void }[];
+  /** Extra controls at the right of the tour bar (shown whether or not the tour is on), e.g. a prototype's "Map". A button (`onClick`), or a selector (`options` + `onSelect`: `label` is the selected value shown in the field) */
+  barActions?: { label: string; onClick?: () => void; options?: { id: string; label: string }[]; selectedId?: string; onSelect?: (id: string) => void }[];
   children: React.ReactNode;
 };
 
@@ -202,6 +202,7 @@ export function PrototypeGuide({ screen, steps, screenLabels, defaultEnabled = f
   const [enabled, setEnabled] = useState(defaultEnabled);
   useEffect(() => { if (offSignal) setEnabled(false); }, [offSignal]);
   const [activeId, setActiveId] = useState<string | undefined>(() => (tour.find(s => s.screen === screen) ?? tour[0])?.id);
+  const [selectOpen, setSelectOpen] = useState<number | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const pickerId = useId();
   const [dismissed, setDismissed] = useState(false);   // Escape: hide the popover / spotlight of the current step
@@ -414,7 +415,19 @@ export function PrototypeGuide({ screen, steps, screenLabels, defaultEnabled = f
         )}
         {barActions && barActions.length > 0 && (
           <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
-            {barActions.map(a => (
+            {barActions.map((a, i) => a.options ? (
+              <div key={i} className={css.barSelect} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSelectOpen(null); }}>
+                <InputSelect value={a.label} onClick={() => setSelectOpen(selectOpen === i ? null : i)} />
+                {selectOpen === i && (
+                  <>
+                    <div className={css.catcher} onClick={() => setSelectOpen(null)} />
+                    <div className={css.barSelectList} onMouseDown={e => e.preventDefault()}>
+                      <DropdownSelection items={a.options} selectedId={a.selectedId} onSelect={id => { setSelectOpen(null); a.onSelect?.(id); }} />
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
               <Button key={a.label} kind="ghost" size="regular" className={css.barBtn} onClick={a.onClick}>
                 <span className={css.btnInner}>{a.label}</span>
               </Button>

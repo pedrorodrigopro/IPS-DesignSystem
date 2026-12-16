@@ -93,8 +93,8 @@ export type SmartAllocateSidePanelProps = {
   onClose:            () => void;
   data?:              SmartAllocateSidePanelData;
   onCreateScenario?:  () => void;
-  /** Called when Fill & Book is clicked, with the number of checked staffed rows */
-  onFillBook?:        (count: number) => void;
+  /** Called when Fill & Book is clicked, with the number of checked staffed rows and the ids of their vacancies */
+  onFillBook?:        (count: number, vacancyIds: string[]) => void;
   /** Override the panel title (default "Smart allocate") */
   title?:             string;
   /** Read-only AI Tuning summary (e.g. "Cost > Staffing Mix > Utilization"). Row hidden when omitted. */
@@ -713,7 +713,7 @@ export function SmartAllocateSidePanel({
             {
               label:    `Fill & Book${staffedCount > 0 ? ` (${staffedCount})` : ""}`,
               variant:  "primary" as const,
-              onClick:  () => { onFillBook?.(staffedCount); data.onFillBook?.(); },
+              onClick:  () => { onFillBook?.(staffedCount, [...staffedIds].filter(id => !unchecked.has(id))); data.onFillBook?.(); },
               disabled: staffedCount === 0,
             },
           ]}

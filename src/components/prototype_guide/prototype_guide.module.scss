@@ -56,6 +56,19 @@ $bar-h: 48px;
   width: 283px; // Figma: input width 283
 }
 
+// A selector among the bar actions (barActions with options)
+.barSelect {
+  position: relative;
+  width: 200px;
+}
+.barSelectList {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 2;
+  width: 200px;
+}
+
 .catcher {
   position: fixed;
   inset: 0;

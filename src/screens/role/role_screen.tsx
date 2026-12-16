@@ -35,6 +35,9 @@ import { SliderNumber }     from "../../components/slider/slider";
 import { ProgressLinear }  from "../../components/progress_bar/progress_bar";
 import { InputSearch }     from "../../components/input/input";
 import { Card }            from "../../components/card/card";
+import { LanguageLevels } from "../../components/language_level/language_level";
+import type { LanguageEntry, LanguageFilterRow } from "../../components/language_level/language_level";
+import { LanguageFilter, addLanguageRow } from "../../components/language_level/language_filter";
 import type { SkillGroup } from "../../components/card/card";
 import type { WFState } from "../../components/pill/pill";
 import { useStacked, splitStyle, sideStyle, SideColumn, Section, SideModule, SectionTitle, RightColumn, TINTED_TILE_PADDING } from "../stacked_layout";
@@ -435,6 +438,41 @@ function VacanciesBooked({ vacancies }: { vacancies: VacancyBooking[] }) {
   );
 }
 
+// ── Languages (SP-13219) ──────────────────────────────────────────────────────
+// The Languages filter is its own accordion of the sidebar's Filters module (after More filters / Shortlist filters), not part of them: the count at the title, a clear icon at the
+// right, and inside one block per language (Native or a minimum level per skill). The matches' languages are a line on their cards.
+
+const FILTER_LANGUAGES = ["English", "Spanish", "French", "German", "Polish", "Dutch", "Japanese"];
+const lv = (g: string, r: string, w: string, s: string) => ({ general: g, reading: r, writing: w, speaking: s });
+const LANGUAGES_OF: Record<string, LanguageEntry[]> = {
+  "Sharanya Ramesh -1qa": [{ language: "English", levels: lv("C1", "C1", "C1", "C2") }, { language: "Spanish", levels: lv("B1", "B2", "B1", "B1") }],
+  "Orval Denesik":        [{ language: "English", native: true }, { language: "German", levels: lv("B2", "B2", "B1", "B2") }],
+  "Radek Wojnarowski":    [{ language: "Polish", native: true }, { language: "English", levels: lv("C1", "C1", "C1", "C1") }],
+  "Manuel Lopez+1":       [{ language: "Spanish", native: true }, { language: "English", levels: lv("B2", "C1", "B2", "B2") }],
+  "Manuel Lopez":         [{ language: "Spanish", native: true }, { language: "English", levels: lv("B1", "B2", "B1", "B1") }],
+  "John Doe":             [{ language: "English", native: true }],
+  "Spencer Harmon":       [{ language: "English", native: true }, { language: "French", levels: lv("A2", "B1", "A1", "A2") }],
+  "Frank Sinatra":        [{ language: "English", native: true }, { language: "Spanish", levels: { reading: "B1" } }],
+  "Jane Doe":             [{ language: "English", levels: lv("C2", "C2", "C2", "C2") }, { language: "Spanish", levels: lv("B2", "B2", "B1", "B2") }],
+  "Alexandra Danish":     [{ language: "Dutch", native: true }, { language: "English", levels: lv("C1", "C1", "B2", "C1") }],
+};
+const languagesLine = (name: string) => LANGUAGES_OF[name] ? <LanguageLevels languages={LANGUAGES_OF[name]} /> : undefined;
+
+function LanguagesSection() {
+  const [rows, setRows] = useState<LanguageFilterRow[]>([]);
+  return (
+    <Section
+      title={`Languages${rows.length ? ` (${rows.length})` : ""}`} defaultExpanded={false}
+      actions={rows.length ? <Button kind="iconTertiary" size="small" title="Clear languages" onClick={() => setRows([])}><Icon name="filter-clean" size={16} /></Button> : undefined}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 0" }}>
+        <LanguageFilter rows={rows} onChange={setRows} languageOptions={FILTER_LANGUAGES} layout="stacked" />
+        <div><Button kind="link" size="regular" onClick={() => setRows([...rows, addLanguageRow()])}><Icon name="add" size={16} />Add language</Button></div>
+      </div>
+    </Section>
+  );
+}
+
 // ── Matches tab ───────────────────────────────────────────────────────────────
 
 export function MatchesTab({ vacancies = VAC_NOT_BOOKED }: { vacancies?: VacancyBooking[] }) {
@@ -532,6 +570,9 @@ export function MatchesTab({ vacancies = VAC_NOT_BOOKED }: { vacancies?: Vacancy
             </div>
           </Section>
 
+          <Divider orientation="horizontal" />
+          <LanguagesSection />
+
           {/* Cancel only shown when auto-refresh is OFF */}
           {!autoRefresh && (
             <Button kind="secondary" size="regular">Cancel</Button>
@@ -564,6 +605,7 @@ export function MatchesTab({ vacancies = VAC_NOT_BOOKED }: { vacancies?: Vacancy
             availabilityPercent={m.avail}
             skillGroups={RUBY_SKILLS}
             expandedSkillGroups={RUBY_SKILLS_EXPANDED}
+            languages={languagesLine(m.name)}
             actions={{
               step: "not-shortlisted",
               onShortlist: () => {},
@@ -809,6 +851,9 @@ export function ShortlistTab({ vacancies = VAC_PARTIAL }: { vacancies?: VacancyB
             </div>
           </Section>
 
+          <Divider orientation="horizontal" />
+          <LanguagesSection />
+
           {!autoRefresh && <Button kind="secondary" size="regular">Cancel</Button>}
         </SideModule>
       </SideColumn>
@@ -847,6 +892,7 @@ export function ShortlistTab({ vacancies = VAC_PARTIAL }: { vacancies?: VacancyB
             availabilityPercent={entry.avail}
             skillGroups={RUBY_SKILLS}
             expandedSkillGroups={RUBY_SKILLS_EXPANDED}
+            languages={languagesLine(entry.name)}
             actions={{
               step: shortlistStep(statuses[entry.id]),
               onApprove: () => setStatus(entry.id, "approved"),

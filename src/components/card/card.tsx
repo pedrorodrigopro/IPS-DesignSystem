@@ -130,6 +130,8 @@ export type CardProps = {
   expandedSkillGroups?: SkillGroup[];
   // ── Role fields (expanded left column) ───────────────────────────────────
   roleFields?: RoleField[];
+  /** The person's languages (e.g. <LanguageLevels />): a "Languages" line under the skills */
+  languages?: React.ReactNode;
   // ── Actions ───────────────────────────────────────────────────────────────
   actions?: CardActions;
   className?: string;
@@ -377,6 +379,7 @@ export function Card({
   skillGroups = [],
   expandedSkillGroups = [],
   roleFields = [],
+  languages,
   actions,
   className,
 }: CardProps) {
@@ -437,6 +440,13 @@ export function Card({
                   {skillGroups.map((group) => (
                     <SkillGroupSection key={group.label} group={group} />
                   ))}
+                </div>
+              )}
+
+              {languages && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontFamily: "var(--font-family)", fontSize: "var(--font-size-label)", color: "var(--palette-blue-2)" }}>Languages</span>
+                  {languages}
                 </div>
               )}
             </div>
