@@ -297,7 +297,9 @@ function HoursCellsRow({ row, height, scale, colW, monthGroups, onEdit, colored,
     onEdit(cells.edit, next);
   };
   // Coloured cells: each run of cells with hours sits on a band in the colour of the row's pill (engagement-booked / role-booked / role-partial)
-  const tone = colored && cells?.pill && (row.kind === "engagement" || row.kind === "role") ? (row.kind as "engagement" | "role") : null;
+  const band = colored && cells?.pill && (row.kind === "engagement" || row.kind === "role") ? (row.kind as "engagement" | "role") : null;
+  // A partial band (role-partial / engagement-partial: not booked or confirmed yet) is pale: its numbers are dark, not white
+  const tone = band ? (cells!.pill!.endsWith("partial") ? (`${band}-partial` as const) : band) : null;
   const runs = tone ? dashedRuns(cols.map((v, i) => i).filter(i => cols[i] > 0)) : [];
   const edge = (on: boolean, inset: string) => (on ? inset : null);
   const outline = (e: NonNullable<ReturnType<typeof edgesOf>>, color: string) =>
@@ -1804,7 +1806,11 @@ export function BookingEngineScreen({
   const [cellCopied, setCellCopied] = useState<CellSel | null>(null);
   const clip = useRef("");
   const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-  const rectOf = (a: { r: number; c: number }, b: { r: number; c: number }): CellSel => ({ rows: range(Math.min(a.r, b.r), Math.max(a.r, b.r)), c0: Math.min(a.c, b.c), c1: Math.max(a.c, b.c) });
+  // A drag only fills rows of the kind it started on (only roles' or only profiles' bookings): the other kinds in between are left out of the rectangle, not just skipped
+  const rectOf = (a: { r: number; c: number }, b: { r: number; c: number }): CellSel => {
+    const kind = flatRows[a.r]?.kind;
+    return { rows: range(Math.min(a.r, b.r), Math.max(a.r, b.r)).filter(r => flatRows[r]?.kind === kind), c0: Math.min(a.c, b.c), c1: Math.max(a.c, b.c) };
+  };
   const dragging = !!dragA && !!dragB && (dragA.r !== dragB.r || dragA.c !== dragB.c);
   const colCount = hoursScale === "weekly" ? TIMELINE_DAYS / 7 : hoursScale === "monthly" ? monthGroups.length : TIMELINE_DAYS;
   const cellsOfRow = (r: number) => (flatRows[r] ? colsOf(flatRows[r], hoursScale, monthGroups) : []);
@@ -1882,7 +1888,7 @@ export function BookingEngineScreen({
   const fillUi: FillUi | undefined = fillOn ? {
     sel: dragging && dragA && dragB ? rectOf(dragA, dragB) : cellSel && (cellSel.rows.length > 1 || cellSel.c1 > cellSel.c0) ? cellSel : null,
     copied: cellCopied,
-    onDown: (r, c) => { setDragA({ r, c }); setDragB({ r, c }); },
+    onDown: (r, c) => { if (flatRows[r]?.kind === "engagement") return; setDragA({ r, c }); setDragB({ r, c }); },   // engagement cells are not drag sources
     onEnter: (r, c) => { if (dragA) setDragB({ r, c }); },
   } : undefined;
 

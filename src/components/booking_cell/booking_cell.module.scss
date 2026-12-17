@@ -240,3 +240,40 @@
     text-align: center;
   }
 }
+
+// Partial bands (role-partial / engagement-partial pills) are translucent white, so the white number of the booked bands could not be read on them:
+// the number is dark, and a role's field keeps a border in the band's colour so it shows at rest
+.toneRolePartial {
+  background: transparent;
+  border-left: none;
+
+  .input {
+    background: rgba(255, 255, 255, 0.7);
+    border-color: rgba(26, 175, 163, 0.7);   // #1AAFA3, the role pill's colour
+    &:hover { background: var(--palette-white-0); border-color: #1AAFA3; }
+  }
+  .inputValue { color: var(--palette-blue-0); }
+  .inputFocused,
+  .inputFocused:hover {
+    background: var(--palette-white-0);
+    border-color: var(--palette-primary-0);
+  }
+}
+.toneEngagementPartial {
+  background: transparent;
+  border-left: none;
+  cursor: default;
+
+  .input {
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+    pointer-events: none;
+    padding: 0;
+  }
+  .inputValue {
+    color: var(--palette-blue-0);
+    font-size: 16px;
+    text-align: center;
+  }
+}

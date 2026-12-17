@@ -30,8 +30,9 @@ export type BookingCellState    = "default" | "read-only";
  *  default     the grid cell (white, left border)
  *  role        on a role's coloured band (the role pill's colour behind it): transparent cell, the number in a white box (still editable)
  *  engagement  on an engagement's coloured band: transparent cell, read-only white number without a box
+ *  role-partial / engagement-partial  the same on the pale (partial) bands, which are translucent white: the number is dark (a white one could not be read), and a role's field has a visible border
  */
-export type BookingCellTone = "default" | "role" | "engagement";
+export type BookingCellTone = "default" | "role" | "engagement" | "role-partial" | "engagement-partial";
 
 export type BookingCellProps = {
   /** Numeric value displayed in the cell */
@@ -98,7 +99,7 @@ export function BookingCell({
 
   if (quiet) {
     return (
-      <div className={classNames(css.cell, css.quiet, readOnly && css.readOnly, deadline && css.deadline, tone === "role" && css.toneRole, tone === "engagement" && css.toneEngagement, className)}>
+      <div className={classNames(css.cell, css.quiet, readOnly && css.readOnly, deadline && css.deadline, tone === "role" && css.toneRole, tone === "engagement" && css.toneEngagement, tone === "role-partial" && css.toneRolePartial, tone === "engagement-partial" && css.toneEngagementPartial, className)}>
         {/* Top: the hours field */}
         <div className={css.top}>
           <div
