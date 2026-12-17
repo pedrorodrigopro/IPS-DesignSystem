@@ -141,7 +141,7 @@ export type TableProps<T extends TableRow = TableRow> = {
   layout?: "auto" | "fixed";
   /** Header text: "body" (default, 14px) or "label" (12px, for dense tables such as the ones in side panels). Colour is the same. */
   headerSize?: "body" | "label";
-  /** Vertical alignment of the body cells: "middle" (default) or "top" (rows whose cells hold several lines, e.g. two stacked values; the checkbox lines up with the first line). */
+  /** Vertical alignment of the body cells: "middle" (default) or "top" (rows whose cells hold several lines, e.g. two stacked values; the checkbox lines up with the first line, 34px high unless a wrapper sets `--table-first-line`). */
   cellAlign?: "middle" | "top";
   className?: string;
 };

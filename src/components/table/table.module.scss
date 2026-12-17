@@ -389,11 +389,14 @@
 }
 
 // ── Cell alignment: top (cellAlign="top") ──────────────────────────────────────
-// Body cells start at the top of the row. The checkbox sits on the first line: standard rows have 16px padding, a first line the height of a
-// regular button is 34px and the checkbox is 24px, so it needs 16 + (34 - 24) / 2 = 21px above it.
+// Body cells start at the top of the row. The checkbox sits on the first line: the Checkbox is 32px high (the 24px box plus 4px around it) and standard rows have 16px
+// padding, so to centre it on a first line of height H it needs H / 2 above it (16 padding + 16 half the checkbox cancel out). The first line is a regular button, 34px,
+// unless a table sets --table-first-line on itself or a wrapper (text and pills: 24px) and the checkbox follows.
 .alignTop {
   tbody .td { vertical-align: top; }
-  &.standard tbody .checkboxCell { vertical-align: top; padding-top: 21px; }
+  &.standard tbody .checkboxCell { vertical-align: top; padding-top: calc(var(--table-first-line, 34px) / 2); }
+  // The built-in text cells follow the first-line height too, so their first line lines up with the checkbox and the pills
+  tbody .td :is(.textPrimary, .textRegular) { line-height: var(--table-first-line, 115%); }
 }
 
 // ── Header size: label ─────────────────────────────────────────────────────────

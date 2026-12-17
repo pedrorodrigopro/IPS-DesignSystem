@@ -45,6 +45,11 @@ const labelStyle: React.CSSProperties = {
 
 // ── Toolbar ───────────────────────────────────────────────────────────────────
 
+// The tables are top-aligned (a cell can wrap onto several lines): the first line of every cell is 24px high and centred, the height of a pill and of the checkbox
+const FIRST_LINE = 24;
+const firstLine: React.CSSProperties = { display: "flex", alignItems: "center", height: FIRST_LINE };
+const firstLineVar = { "--table-first-line": `${FIRST_LINE}px` } as React.CSSProperties;
+
 function Toolbar({ count, unit, gantt = false, initialFilters = [] }: { count: number; unit: string; gantt?: boolean; initialFilters?: AppliedFilter[] }) {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<AppliedFilter[]>(initialFilters);
@@ -123,7 +128,7 @@ const engagementColumns: TableColumn<EngagementRow>[] = [
     header: "Roles",
     sortable: false,
     width: "80px",
-    renderCell: (row) => <PillSimple label={row.roles} size="small" />,
+    renderCell: (row) => <div style={firstLine}><PillSimple label={row.roles} size="small" /></div>,
   },
   {
     key: "state",
@@ -131,12 +136,14 @@ const engagementColumns: TableColumn<EngagementRow>[] = [
     sortable: false,
     width: "90px",
     renderCell: (row) => (
-      <PillSimple
-        label={row.state}
-        size="small"
-        bg={row.state === "Closed" ? "var(--palette-neutral-1)" : row.state === "Draft" ? "var(--palette-neutral-1)" : "var(--palette-neutral-1)"}
-        color="var(--palette-blue-2)"
-      />
+      <div style={firstLine}>
+        <PillSimple
+          label={row.state}
+          size="small"
+          bg={row.state === "Closed" ? "var(--palette-neutral-1)" : row.state === "Draft" ? "var(--palette-neutral-1)" : "var(--palette-neutral-1)"}
+          color="var(--palette-blue-2)"
+        />
+      </div>
     ),
   },
   {
@@ -159,11 +166,13 @@ const engagementColumns: TableColumn<EngagementRow>[] = [
     sortable: true,
     width: "160px",
     renderCell: (row) => row.assigneeName ? (
-      <WorkforceMember
-        variant="small-1line"
-        name={row.assigneeName}
-        initials={row.assigneeInitials}
-      />
+      <div style={firstLine}>
+        <WorkforceMember
+          variant="small-1line"
+          name={row.assigneeName}
+          initials={row.assigneeInitials}
+        />
+      </div>
     ) : null,
   },
   {
@@ -180,9 +189,9 @@ const engagementColumns: TableColumn<EngagementRow>[] = [
     sticky: true,
     width: "32px",
     renderCell: (row) => row.id === "e1" ? (
-      <button style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-primary-0)" }}>
+      <div style={firstLine}><button style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-primary-0)" }}>
         <Icon name="pin" size={16} />
-      </button>
+      </button></div>
     ) : null,
   },
   {
@@ -192,9 +201,9 @@ const engagementColumns: TableColumn<EngagementRow>[] = [
     sticky: true,
     width: "40px",
     renderCell: () => (
-      <button style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-blue-2)" }}>
+      <div style={firstLine}><button style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-blue-2)" }}>
         <Icon name="menu-vertical" size={16} />
-      </button>
+      </button></div>
     ),
   },
 ];
@@ -210,8 +219,9 @@ function EngagementsTab({ selected, onSelectedChange: setSelected, filters }: { 
       {/* Group header — Unseen Ownership */}
       <Accordion title="Unseen Ownership" size="body" defaultExpanded />
 
-      <Tile tileStyle="highlight" padding="content">
+      <Tile tileStyle="highlight" padding="content" style={firstLineVar}>
         <Table
+          cellAlign="top"
           columns={engagementColumns}
           rows={ENGAGEMENTS}
           compact={false}
@@ -276,15 +286,15 @@ const roleColumns: TableColumn<RoleRow>[] = [
   { key: "tag",       header: "Tag",                      sortable: true,  width: "80px",  renderCell: () => null },
   {
     key: "vacancies", header: "Vacancies [open/total]",   sortable: false, width: "120px",
-    renderCell: (row) => <PillSimple label={row.vacancies} size="small" />,
+    renderCell: (row) => <div style={firstLine}><PillSimple label={row.vacancies} size="small" /></div>,
   },
   {
     key: "state",     header: "State",                    sortable: false, width: "80px",
-    renderCell: (row) => <PillSimple label={row.state} size="small" bg="var(--palette-neutral-1)" color="var(--palette-blue-2)" />,
+    renderCell: (row) => <div style={firstLine}><PillSimple label={row.state} size="small" bg="var(--palette-neutral-1)" color="var(--palette-blue-2)" /></div>,
   },
   {
     key: "wfState",   header: "Workflow state",           sortable: false, width: "150px",
-    renderCell: (row) => <PillWFState state={row.wfState} size="small" />,
+    renderCell: (row) => <div style={firstLine}><PillWFState state={row.wfState} size="small" /></div>,
   },
   {
     key: "delta",     header: "Delta",                    sortable: false, width: "90px",
@@ -292,7 +302,7 @@ const roleColumns: TableColumn<RoleRow>[] = [
     renderCell: (row) => {
       const d = roleDelta(row);
       return (
-        <span style={{ fontFamily: "var(--font-family)", fontSize: 14, fontWeight: 700, color: d < 0 ? "var(--palette-red-0)" : d === 0 ? "var(--palette-green-0)" : "var(--palette-blue-0)" }}>
+        <span style={{ fontFamily: "var(--font-family)", fontSize: 14, lineHeight: `${FIRST_LINE}px`, fontWeight: 700, color: d < 0 ? "var(--palette-red-0)" : d === 0 ? "var(--palette-green-0)" : "var(--palette-blue-0)" }}>
           {d > 0 ? "+" : d < 0 ? "-" : ""}{Math.abs(d)}h
         </span>
       );
@@ -302,7 +312,7 @@ const roleColumns: TableColumn<RoleRow>[] = [
   {
     key: "start",     header: "Availability requirement", sortable: true,  width: "200px",
     renderCell: (row) => row.start ? (
-      <span style={{ fontFamily: "var(--font-family)", fontSize: 14, color: "var(--palette-blue-0)" }}>
+      <span style={{ fontFamily: "var(--font-family)", fontSize: 14, lineHeight: `${FIRST_LINE}px`, color: "var(--palette-blue-0)" }}>
         {row.start}{" "}
         <Icon name="info" size={14} style={{ verticalAlign: "middle", color: "var(--palette-blue-2)" }} />
       </span>
@@ -311,7 +321,7 @@ const roleColumns: TableColumn<RoleRow>[] = [
   {
     key: "dueDays",   header: "Due in days",              sortable: true,  width: "90px",  align: "right",
     renderCell: (row) => (
-      <span style={{ fontFamily: "var(--font-family)", fontSize: 14, color: row.dueDays < 20 ? "var(--palette-red-0)" : "var(--palette-blue-0)", fontWeight: row.dueDays < 20 ? 700 : 400 }}>
+      <span style={{ fontFamily: "var(--font-family)", fontSize: 14, lineHeight: `${FIRST_LINE}px`, color: row.dueDays < 20 ? "var(--palette-red-0)" : "var(--palette-blue-0)", fontWeight: row.dueDays < 20 ? 700 : 400 }}>
         {row.dueDays}
       </span>
     ),
@@ -319,9 +329,9 @@ const roleColumns: TableColumn<RoleRow>[] = [
   {
     key: "actions",   header: "",                         sortable: false, sticky: true, width: "48px",
     renderCell: () => (
-      <button style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-blue-2)" }}>
+      <div style={firstLine}><button style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--palette-blue-2)" }}>
         <Icon name="menu-vertical" size={16} />
-      </button>
+      </button></div>
     ),
   },
 ];
@@ -333,8 +343,9 @@ function RolesTab({ selected, onSelectedChange: setSelected, filters }: { select
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <Toolbar count={filters?.length ? 8 : 374} unit="roles" gantt initialFilters={filters} />
-      <Tile tileStyle="highlight" padding="content">
+      <Tile tileStyle="highlight" padding="content" style={firstLineVar}>
         <Table
+          cellAlign="top"
           columns={roleColumns}
           rows={ROLES}
           compact={false}
