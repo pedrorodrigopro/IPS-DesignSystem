@@ -200,3 +200,42 @@ export function BookingCell({
     </div>
   );
 }
+
+
+// ── Summary cell ──────────────────────────────────────────────────────────────
+// The cell of a summary row (a person's booked hours against what they can work): the whole cell is coloured, no dot and no field, and the text reads "booked/capacity h".
+//   under (booked < capacity)  red-2    over (booked > capacity)  orange-2 with a red bar on top    full (booked = capacity)  green-2
+// The metric sets the number, the colour always follows booked against capacity:
+//   total-hours  "10h": the hours booked in the period (the title says how many of the capacity)
+//   availability "30h": the hours still free (capacity - booked); negative when overbooked
+//   utilization  "25%": the share of the capacity that is booked
+export type BookingSummaryMetric = "total-hours" | "availability" | "utilization";
+
+export type BookingSummaryCellProps = {
+  /** Hours booked in the period of the cell */
+  booked: number;
+  /** Hours the person can work in it */
+  capacity: number;
+  /** What the number says (default total-hours) */
+  metric?: BookingSummaryMetric;
+  /** Show the number (default). Off for narrow cells (a Gantt zoomed out): just the colour, the title still tells. */
+  text?: boolean;
+  /** Weekend / non-working period: grey, no text */
+  off?: boolean;
+  className?: string;
+};
+
+export function BookingSummaryCell({ booked, capacity, metric = "total-hours", text = true, off = false, className }: BookingSummaryCellProps) {
+  const state = off ? "off" : booked > capacity ? "over" : booked === capacity ? "full" : "under";
+  return (
+    <div
+      className={classNames(css.summaryCell, css[`summary_${state}`], className)}
+      title={off ? undefined : `${Math.round(booked * 10) / 10}h booked of ${capacity}h`}
+    >
+      {state === "over" && <span className={css.summaryBar} aria-hidden="true" />}
+      {!off && text && <span className={css.summaryText}>
+        {metric === "availability" ? `${Math.round((capacity - booked) * 10) / 10}h` : metric === "utilization" ? `${capacity ? Math.round((100 * booked) / capacity) : 0}%` : `${Math.round(booked * 10) / 10}h`}
+      </span>}
+    </div>
+  );
+}

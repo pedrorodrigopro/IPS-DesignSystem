@@ -38,7 +38,7 @@ import { Divider }      from "../../components/divider/divider";
 import { BookingPill }  from "../../components/booking_pill/booking_pill";
 import type { BookingPillCategory } from "../../components/booking_pill/booking_pill";
 import { WorkforceMember } from "../../components/workforce_member/workforce_member";
-import { BookingCell }  from "../../components/booking_cell/booking_cell";
+import { BookingCell, BookingSummaryCell }  from "../../components/booking_cell/booking_cell";
 import { Toggle }       from "../../components/toggle/toggle";
 import { MisalignmentSidePanel } from "../../components/side_panel/misalignment_side_panel";
 import type { MisalignmentSidePanelData, MisalignmentRange } from "../../components/side_panel/misalignment_side_panel";
@@ -178,8 +178,10 @@ const GANTT_COL_DEFAULT = 48;           // px per day: 28 days on a 1440px scree
 // Vertical lines every `u` px (the last px of each column)
 const gridLines = (u: number) => `repeating-linear-gradient(90deg, transparent 0, transparent ${u - 1}px, var(--palette-neutral-0) ${u - 1}px, var(--palette-neutral-0) ${u}px)`;
 
-function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, dashed, otherBookings, onHide, borderless }: {
+function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, dashed, otherBookings, onHide, borderless, summary }: {
   height?: number;
+  /** A person's summary row: one coloured cell per day (hours booked that day against 8h), instead of pills */
+  summary?: { days: number[]; metric: WfMetric };
   /** The pills are other bookings of the person: each shows the eye icon, which hides that booking (onHide) */
   otherBookings?: boolean;
   onHide?: () => void;
@@ -199,6 +201,11 @@ function GanttRow({ height = 60, pills, colW, gridUnit, rolePillText = true, das
   const totalW = cw * totalCols;
   return (
     <div style={{ position: "relative", height, borderBottom: borderless ? "none" : "1px solid var(--palette-neutral-0)", display: "flex", width: totalW, minWidth: totalW, backgroundImage: gridLines(gridUnit ?? cw) }}>
+      {summary && summary.days.map((v, c) => (
+        <div key={c} style={{ position: "absolute", left: c * cw, width: cw, top: 0, bottom: 0 }}>
+          <BookingSummaryCell booked={v} capacity={WF_DAY_CAPACITY} metric={summary.metric} text={cw >= 40} off={c % 7 >= 5} />
+        </div>
+      ))}
       {/* Misalignment: a dashed orange outline over the weeks of this booking that differ from what the role requests */}
       {dashed && dashedRuns(dashed).map(r => (
         <div key={`d${r.start}`} style={{ position: "absolute", left: r.start * 7 * cw, width: r.len * 7 * cw, top: "50%", transform: "translateY(-50%)", padding: "0 2px", boxSizing: "border-box", pointerEvents: "none", zIndex: 2 }}>
@@ -589,6 +596,8 @@ type FlatRow = LeftRowData & {
   rightPills?: GanttPill[]; cells?: RowCells; dashed?: number[];
   /** Other bookings of the person, stacked under the row (the left tile grows to hold them) */
   extras?: ExtraBooking[]; mainHeight?: number; onHideExtra?: (extraKey: string) => void;
+  /** Workforce Gantt: the summary cells of a person (see GanttRow) */
+  summary?: { days: number[]; metric: WfMetric };
 };
 const catOfBooking = (b: BookingEntry): BookingCellCategory => { const c = b.ganttPills?.[0]?.category; return c === "booking-red" ? "red" : c === "booking-purple" ? "purple" : "blue"; };
 const engCells = (eng: EngagementEntry): RowCells | undefined => (eng.roles.length && eng.roles.every(r => r.weekHours)
@@ -1153,6 +1162,9 @@ type WorkforceBooking = {
   roleName: string;
   engagementName: string;
   hours: string;
+  /** The role behind the booking (its Role panel opens from the role name): workflow state and id */
+  wfState?: WFState;
+  roleCode?: string;
   ganttPills?: GanttPill[];
   gridValues?: number[];
   /** Booking colour — drives both Gantt pill category and Grid cell dot colour */
@@ -1179,6 +1191,21 @@ function utilisationStyle(pct: number): { bg: string; color: string } {
 }
 
 const WF_WEEK_N = 20; // 20 week columns
+const WF_DAY_CAPACITY = 8;
+/** Hours of a weekly series on day column `c` of the Gantt (it starts on a Monday): a week's hours spread over its five working days (the Daily scale's convention), nothing at weekends.
+ *  The sample weeks are relative to the first week of each calendar, the Grid's and the Gantt's. */
+const dayHoursOf = (weekly: number[], c: number) => (c % 7 >= 5 ? 0 : (weekly[Math.floor(c / 7)] ?? 0) / 5);
+/** The Gantt shows the same bookings as the Grid: a pill per run of weeks with hours (Monday of the first week to Friday of the last) */
+function withWeekPills(w: WorkforceProfile): WorkforceProfile {
+  return { ...w, bookings: w.bookings.map(b => {
+    const vals = b.gridValues ?? [];
+    const runs: { a: number; z: number; h: number }[] = [];
+    vals.forEach((h, i) => { if (h > 0) { const last = runs[runs.length - 1]; if (last && last.z === i - 1) { last.z = i; last.h += h; } else runs.push({ a: i, z: i, h }); } });
+    if (!runs.length) return b;
+    const cat: BookingPillCategory = b.dotCategory === "purple" ? "booking-purple" : b.dotCategory === "red" ? "booking-red" : "booking-blue";
+    return { ...b, ganttPills: runs.map(r => ({ category: cat, label: b.roleName, hours: `${r.h}h`, startCol: r.a * 7, spanCols: (r.z - r.a) * 7 + 5 })) };
+  }) };
+}
 
 /** Other bookings shown by "Show all bookings from this Workforce Member" (placeholder content: projects the person is also booked on) */
 const SAMPLE_OTHER_BOOKINGS: { label: string; hours: string; n: number; category: BookingPillCategory; start: number; span: number }[] = [
@@ -1202,26 +1229,26 @@ const WORKFORCE: WorkforceProfile[] = [
     id: "wf1", name: "A. I Poane", initials: "AP", department: "QA", birthday: "02-09-1970",
     utilPct: 16, availHours: "428h available",
     bookings: [
-      { id: "b1", roleName: "[02/09] - Role 2 CLONE", engagementName: "[02/09] - Engagement", hours: "136h",
+      { id: "b1", roleName: "[02/09] - Role 2 CLONE", engagementName: "[02/09] - Engagement", hours: "136h", wfState: "booked", roleCode: "415021",
         dotCategory: "blue" as BookingCellCategory,
         ganttPills: [
           { category: "booking-blue" as BookingPillCategory, label: "[02/09] - Role 2 CLONE", hours: "136h", startCol: 0, spanCols: 6 },
           { category: "booking-blue" as BookingPillCategory, label: "[02/09] - Role 2 CLONE", hours: "136h", startCol: 8, spanCols: 4 },
         ],
         gridValues: Array.from({ length: WF_WEEK_N }, (_, i) => i < 4 ? 10 : i < 8 ? 0 : i < 12 ? 10 : 0) },
-      { id: "b2", roleName: "Test", engagementName: "", hours: "8h",
+      { id: "b2", roleName: "Test", engagementName: "", hours: "8h", wfState: "new", roleCode: "415022",
         dotCategory: undefined,
         ganttPills: [],
         gridValues: Array.from({ length: WF_WEEK_N }, () => 0) },
-      { id: "b3", roleName: "Engagement with booking category", engagementName: "", hours: "188h",
+      { id: "b3", roleName: "Engagement with booking category", engagementName: "", hours: "188h", wfState: "confirmed", roleCode: "415023",
         dotCategory: "blue" as BookingCellCategory,
         ganttPills: [{ category: "booking-blue" as BookingPillCategory, label: "Engagement with book...", hours: "53% (20h)", startCol: 2, spanCols: 5 }],
         gridValues: Array.from({ length: WF_WEEK_N }, (_, i) => i === 2 ? 20 : 0) },
-      { id: "b4", roleName: "[02/09] - Role 1", engagementName: "[02/09] - Engagement", hours: "8h",
+      { id: "b4", roleName: "[02/09] - Role 1", engagementName: "[02/09] - Engagement", hours: "8h", wfState: "shortlisting", roleCode: "415024",
         dotCategory: undefined,
         ganttPills: [],
         gridValues: Array.from({ length: WF_WEEK_N }, () => 0) },
-      { id: "b5", roleName: "Holiday", engagementName: "", hours: "229.5h",
+      { id: "b5", roleName: "Holiday", engagementName: "", hours: "229.5h", wfState: "confirmed", roleCode: "415025",
         dotCategory: "purple" as BookingCellCategory,
         ganttPills: [
           { category: "booking-purple" as BookingPillCategory, label: "Holiday", hours: "229.5h", startCol: 8, spanCols: 3 },
@@ -1246,6 +1273,7 @@ const WORKFORCE: WorkforceProfile[] = [
   { id: "wf15", name: "Alexandra I. Poane",   initials: "AI", department: "QA",      birthday: "31-05-1996", utilPct: 0, availHours: "536h available", bookings: [] },
 ];
 
+
 // ── Workforce Gantt row builder ───────────────────────────────────────────────
 
 function buildWorkforceRows(
@@ -1253,6 +1281,8 @@ function buildWorkforceRows(
   expanded: Set<string>,
   onToggle: (id: string) => void,
   cfg: TableFieldsConfig = NO_TABLE_FIELDS,
+  /** Gantt: the metric of the summary cells of every person */
+  sum?: { metric: WfMetric },
 ): FlatRow[] {
   const rows: FlatRow[] = [];
 
@@ -1267,6 +1297,8 @@ function buildWorkforceRows(
       bg: "white",
       indent: 4,
       rightPills: undefined, // profile row has no Gantt pill — bookings below
+      // The person's summary (Gantt): the hours booked on each day, all their bookings together, against the 8h of a working day
+      summary: sum ? { metric: sum.metric, days: Array.from({ length: GANTT_TOTAL_COLS }, (_, c) => profile.bookings.reduce((t, b) => t + dayHoursOf(b.gridValues ?? [], c), 0)) } : undefined,
       leftContent: (
         <Row gap={0} style={{ width: "100%", minWidth: 0, alignItems: "flex-start", paddingTop: 6 }}>
           <button onClick={() => onToggle(profile.id)} style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 4px 0", color: "var(--palette-blue-0)", display: "flex", alignItems: "flex-start", flexShrink: 0, transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
@@ -1301,7 +1333,7 @@ function buildWorkforceRows(
             {/* Role icon — bookings in workforce are role assignments */}
             <Icon name="role" size={14} style={{ color: "var(--palette-blue-0)", flexShrink: 0, marginTop: 2 }} />
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ ...bodyBold, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{booking.roleName}</div>
+              <TitleLink kind="role" id={`wf:${booking.id}`} style={{ ...bodyBold, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{booking.roleName}</TitleLink>
               <div style={labelCss}>{booking.hours} booked</div>
               <InlineLine items={wf.inline} />
             </div>
@@ -1334,9 +1366,17 @@ const WF_WEEKS_DATA: GridWeeks = [
 ];
 const WF_WEEK_COUNT = WF_WEEKS_DATA.flatMap(m => m.weeks).length;
 
+/** Hours a person can work in a week: the summary row of a profile compares what is booked with it */
+const WF_WEEK_CAPACITY = 40;
+
 function WorkforceGridCalendar({
-  profiles, flatRows, leftWidth, onDragStart, tbl, expanded, scrollRef, onScroll, colW: cellW,
+  profiles, flatRows, leftWidth, onDragStart, tbl, expanded, scrollRef, onScroll, colW: cellW, quiet, onBooking, metric,
 }: {
+  /** What the summary row says: hours booked, hours still available, or the % of the capacity booked (the Workforce view selector) */
+  metric?: WfMetric;
+  /** Quiet cells (quietCells): the number sits in a field and the dot area of a booking cell opens that booking (onBooking: the profile, the booking and the week) */
+  quiet?: boolean;
+  onBooking?: (profileId: string, bookingId: string, week: number) => void;
   profiles: WorkforceProfile[];
   flatRows: FlatRow[];
   leftWidth: number;
@@ -1350,18 +1390,19 @@ function WorkforceGridCalendar({
   colW: number;
 }) {
   // Build grid rows aligned to flatRows; every row has one cell per week column
-  const gridData: { values: number[]; readOnly: boolean; bg?: string; dotCategory?: BookingCellCategory }[] = [];
+  const gridData: { values: number[]; readOnly: boolean; bg?: string; dotCategory?: BookingCellCategory; summary?: boolean; profileId: string; bookingId?: string }[] = [];
   const pad = (v: number[]) => Array.from({ length: WF_WEEK_COUNT }, (_, i) => v[i] ?? 0);
 
   profiles.forEach(profile => {
-    // Profile header row — read-only aggregate
-    gridData.push({ values: Array.from({ length: WF_WEEK_COUNT }, (_, i) => i % 4 === 0 ? 0 : 38), readOnly: true });
+    // Profile row — the summary of the person: hours booked in each week (all their bookings) against their capacity, the whole cell coloured
+    gridData.push({ values: Array.from({ length: WF_WEEK_COUNT }, (_, w) => profile.bookings.reduce((t, b) => t + (b.gridValues?.[w] ?? 0), 0)), readOnly: true, summary: true, profileId: profile.id });
 
     if (!expanded.has(profile.id)) return;
 
     profile.bookings.forEach(booking => {
       gridData.push({
         values: pad(booking.gridValues ?? []),
+        profileId: profile.id, bookingId: booking.id,
         readOnly: false,
         bg: "var(--palette-neutral-2)",
         // Dot colour matches the Gantt pill category for this booking
@@ -1398,13 +1439,19 @@ function WorkforceGridCalendar({
             <div key={ri} style={{ display: "flex", width: WF_WEEK_COUNT * cellW, height: flatRows[ri]?.height ?? ROW_H, borderBottom: "1px solid var(--palette-neutral-0)", background: row.bg ?? "white" }}>
               {row.values.map((val, ci) => (
                 <div key={ci} style={{ width: cellW, flexShrink: 0, height: "100%" }}>
-                  <BookingCell
-                    value={val}
-                    // If this booking has a colour (from Gantt pill), use it for the dot.
-                    // Otherwise fall back to "empty" when value is 0, or "blue" when non-zero.
-                    category={row.dotCategory ?? (val > 0 ? "blue" : "empty")}
-                    readOnly={row.readOnly}
-                  />
+                  {row.summary ? (
+                    <BookingSummaryCell booked={val} capacity={WF_WEEK_CAPACITY} metric={metric} />
+                  ) : (
+                    <BookingCell
+                      value={val}
+                      // If this booking has a colour (from Gantt pill), use it for the dot.
+                      // Otherwise fall back to "empty" when value is 0, or "blue" when non-zero.
+                      category={row.dotCategory ?? (val > 0 ? "blue" : "empty")}
+                      readOnly={row.readOnly}
+                      quiet={quiet}
+                      onDotClick={quiet && onBooking && row.bookingId && val > 0 ? () => onBooking(row.profileId, row.bookingId!, ci) : undefined}
+                    />
+                  )}
                 </div>
               ))}
             </div>
@@ -1556,7 +1603,7 @@ export function BookingEngineScreen({
     ? [...sortedProjects.engagements].sort((a, b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)) || pinned.indexOf(a.id) - pinned.indexOf(b.id))
     : sortedProjects.engagements;
   const rowOrder = sortedProjects.order;
-  const workforce = sortWorkforce(WORKFORCE, panel === "workforce" ? sortId : "az");
+  const workforce = sortWorkforce(WORKFORCE, panel === "workforce" ? sortId : "az").map(withWeekPills);
   // Opens wide enough for the table columns (still resizable)
   const [leftWidth, setLeftWidth]           = useState(() => (hasTableColumns(tableCfg) ? Math.min(Math.max(420, tableWidth(tableCfg)), MAX_AUTO_LEFT) : 420));
   const [propsOpen,  setPropsOpen]          = useState(false);
@@ -1575,7 +1622,9 @@ export function BookingEngineScreen({
   const [overKey,    setOverKey]            = useState<{ roleId: string; bi: number } | null>(null);   // booking whose Overbookings panel is open
   // Screen panels: the engagement / role whose screen is in the side panel (kept after closing so the panel can slide out)
   const [screenOpen, setScreenOpen] = useState<{ kind: "role" | "engagement"; id: string; open: boolean } | null>(null);
-  const openers: ScreenOpeners = screenPanels && panel === "projects" ? { role: id => setScreenOpen({ kind: "role", id, open: true }), engagement: id => setScreenOpen({ kind: "engagement", id, open: true }) } : null;
+  const openers: ScreenOpeners = screenPanels ? { role: id => setScreenOpen({ kind: "role", id, open: true }), engagement: id => setScreenOpen({ kind: "engagement", id, open: true }) } : null;
+  // Workforce tab: the booking whose dot area was clicked (the Booking side panel of that booking)
+  const [wfBookingOpen, setWfBookingOpen] = useState<{ profileId: string; bookingId: string; week: number; tab: "details" | "edit" } | null>(null);
   const openMisalignment = (roleId: string) => setMisRole(roleId);
   const openOverbooking = (roleId: string, bi: number) => setOverKey({ roleId, bi });
   // Fix misalignments: the role whose modal is open
@@ -1713,7 +1762,7 @@ export function BookingEngineScreen({
     ? buildRolesRows(engagements, expandedRoles, toggleRole, openMisalignment, openOverbooking, tableCfg, rx, rowOrder)
     : buildRows(engagements, expanded, expandedRoles, toggleEng, toggleRole, openMisalignment, openOverbooking, tableCfg, rx, rowOrder);
 
-  const workforceFlatRows = buildWorkforceRows(workforce, expandedWf, toggleWf, tableCfg);
+  const workforceFlatRows = buildWorkforceRows(workforce, expandedWf, toggleWf, tableCfg, { metric: wfMetric });
 
   const flatRows = panel === "workforce" ? workforceFlatRows : projectsFlatRows;
 
@@ -2051,7 +2100,7 @@ export function BookingEngineScreen({
         <div style={{ flex: 1, display: "flex", overflow: "hidden", background: "white", borderTop: "1px solid var(--palette-neutral-0)" }}>
           {panel === "workforce" && effectiveCalendar === "grid" ? (
             /* ── Workforce Grid ── */
-            <WorkforceGridCalendar profiles={workforce} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expandedWf} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
+            <WorkforceGridCalendar metric={wfMetric} quiet={quietCells} onBooking={quietCells ? (profileId, bookingId, week) => setWfBookingOpen({ profileId, bookingId, week, tab: "details" }) : undefined} profiles={workforce} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expandedWf} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} />
           ) : effectiveCalendar === "grid" && !hoursMode ? (
             /* ── Projects Grid ── */
             <GridCalendar engagements={engagements} view={view} flatRows={flatRows} leftWidth={leftWidth} onDragStart={onDragStart} tbl={tbl} expanded={expanded} expandedRoles={expandedRoles} weeks={weeks} roleRow={roleRow} countLabel={countLabel} onCellChange={onCellChange} focusWeek={focusWeek} scrollRef={scrollRef} onScroll={tl.updateThumb} colW={tl.colW} order={rowOrder} />
@@ -2086,7 +2135,7 @@ export function BookingEngineScreen({
                   {flatRows.map((row, ri) => !showCells
                     ? (
                       <Fragment key={row.key}>
-                        <GanttRow height={row.mainHeight ?? row.height} pills={row.rightPills} colW={tl.ppd} gridUnit={tl.hUnit} rolePillText={rolePillText} dashed={row.dashed} borderless={!!row.extras?.length} />
+                        <GanttRow height={row.mainHeight ?? row.height} pills={row.rightPills} summary={row.summary} colW={tl.ppd} gridUnit={tl.hUnit} rolePillText={rolePillText} dashed={row.dashed} borderless={!!row.extras?.length} />
                         {/* The person's other bookings, one line each, with the eye that hides it */}
                         {row.extras?.map((x, xi) => (
                           <GanttRow key={x.key} height={SUB_H} pills={x.pills} colW={tl.ppd} gridUnit={tl.hUnit} otherBookings onHide={() => row.onHideExtra?.(x.key)} borderless={xi < row.extras!.length - 1} />
@@ -2251,6 +2300,35 @@ export function BookingEngineScreen({
         />
       )}
 
+      {/* Workforce tab (quietCells): the Booking side panel of the booking whose dot area was clicked */}
+      {quietCells && wfBookingOpen && (() => {
+        const profile = WORKFORCE.find(w => w.id === wfBookingOpen.profileId);
+        const booking = profile?.bookings.find(b => b.id === wfBookingOpen.bookingId);
+        if (!profile || !booking) return null;
+        const weekStart = new Date(Date.UTC(2026, 8, 28));   // W40 2026, the first week of the Workforce grid
+        const hours = Array.from({ length: WF_WEEK_COUNT }, (_, w) => booking.gridValues?.[w] ?? 0);
+        const runs: { start: number; len: number; h: number }[] = [];
+        hours.forEach((h, w) => { const last = runs[runs.length - 1]; if (h > 0) { if (last && last.start + last.len === w && last.h === h) last.len++; else runs.push({ start: w, len: 1, h }); } });
+        const fmt = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+        const initials = profile.name.split(" ").map(x => x[0]).join("").slice(0, 2).toUpperCase();
+        const close = () => setWfBookingOpen(null);
+        return (
+          <BookingSidePanel
+            key={`${profile.id}:${booking.id}`} open onClose={close} tab={wfBookingOpen.tab}
+            data={{
+              wmName: profile.name, wmInitials: initials, roleName: booking.roleName, engagementName: booking.engagementName || "-",
+              rules: runs.map(r => ({ startDate: fmt(addDays(weekStart, 7 * r.start)), endDate: fmt(addDays(weekStart, 7 * (r.start + r.len - 1) + 4)), value: String(Math.round((r.h / 40) * 100)), total: `${r.h * r.len}h` })),
+              activeRule: Math.max(1, runs.findIndex(r => wfBookingOpen.week >= r.start && wfBookingOpen.week < r.start + r.len) + 1),
+              bookingCategory: booking.dotCategory === "purple" ? "Internal training" : "Confirmed External Customer Project",
+              bookingCategoryColor: booking.dotCategory === "purple" ? "#E3A1F3" : "#94B7EF",
+              title: booking.roleName, description: `${profile.name} booked on ${booking.roleName}.`,
+              onEdit: () => setWfBookingOpen(o => (o ? { ...o, tab: "edit" } : o)),
+              onSave: close,
+            }}
+          />
+        );
+      })()}
+
       {/* Reassign all bookings to…: the Reassign booking side panel (bulk): the person's bookings and who they go to */}
       {reassign && (() => {
         const eng = engagements.find(e => e.roles.some(r => r.id === reassign.roleId));
@@ -2291,6 +2369,13 @@ export function BookingEngineScreen({
       {/* Screen panels: the Role / Engagement screen of the row title that was clicked (the Edit icon of the panel switches it to the edit form) */}
       {screenPanels && screenOpen && (() => {
         const close = () => setScreenOpen(o => (o ? { ...o, open: false } : o));
+        if (screenOpen.kind === "role" && screenOpen.id.startsWith("wf:")) {
+          // A booking of the Workforce tab: the role behind it
+          const b = WORKFORCE.flatMap(w => w.bookings).find(x => `wf:${x.id}` === screenOpen.id);
+          if (!b) return null;
+          const hrs = parseFloat(b.hours) || 0;
+          return <RolePanel key={screenOpen.id} open={screenOpen.open} onClose={close} title={b.roleName} wfState={b.wfState ?? "booked"} id={b.roleCode} booked={b.wfState === "booked" || b.wfState === "confirmed" ? hrs : 0} requested={hrs} />;
+        }
         if (screenOpen.kind === "role") {
           const role = engagements.flatMap(e => e.roles).find(r => r.id === screenOpen.id);
           if (!role) return null;
