@@ -374,6 +374,24 @@ export declare type BookingSlideshowRule = {
 
 export declare type BookingSlideshowTab = "details" | "notes" | "history";
 
+export declare function BookingSummaryCell({ booked, capacity, metric, text, off, className }: BookingSummaryCellProps): default_2.JSX.Element;
+
+export declare type BookingSummaryCellProps = {
+    /** Hours booked in the period of the cell */
+    booked: number;
+    /** Hours the person can work in it */
+    capacity: number;
+    /** What the number says (default total-hours) */
+    metric?: BookingSummaryMetric;
+    /** Show the number (default). Off for narrow cells (a Gantt zoomed out): just the colour, the title still tells. */
+    text?: boolean;
+    /** Weekend / non-working period: grey, no text */
+    off?: boolean;
+    className?: string;
+};
+
+export declare type BookingSummaryMetric = "total-hours" | "availability" | "utilization";
+
 /** Which bookings the Workforce views draw: only what the current zoom covers, or all of them (capped by the limits set in config) */
 export declare type BookingsVisibility = "current-zoom" | "all";
 
