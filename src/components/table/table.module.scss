@@ -19,6 +19,8 @@
 .tableWrapper {
   width: 100%;
   overflow-x: auto;
+  // overflow-x:auto turns overflow-y into auto too: the 9999px gradient (below) would make the table scroll vertically through blank space after its last row
+  overflow-y: hidden;
   background-color: var(--palette-white-0);
   // Required so the absolutely-positioned gradient div clips to this container
   position: relative;
