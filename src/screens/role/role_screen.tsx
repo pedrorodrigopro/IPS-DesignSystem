@@ -438,6 +438,43 @@ function VacanciesBooked({ vacancies }: { vacancies: VacancyBooking[] }) {
   );
 }
 
+/** The coloured block of the Matches and Shortlist sidebars: Vacancies booked (first accordion, open, the role's Delta at its right), Role details, Matches distribution
+ *  (profiles icon and count at the right) and Match attributes (info icon). In a side panel the vacancies block sits above the search row instead, so it is left out here. */
+function RoleSummary({ vacancies }: { vacancies: VacancyBooking[] }) {
+  const stacked = useStacked();
+  const delta = vacancies.reduce((n, v) => n + v.booked - v.requested, 0);
+  const bookedCount = vacancies.filter(v => v.people.length > 0).length;
+  return (
+    <SideModule title="Role summary">
+      {!stacked && (
+        <>
+          <Section title={`Vacancies booked ${bookedCount}/${vacancies.length}`} defaultExpanded
+            actions={<span style={{ ...bodyBold, whiteSpace: "nowrap", color: deltaColor(delta) }}>Δ {fmtDelta(delta)}</span>}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 0 8px" }}>
+              {vacancies.map((v, i) => (
+                <div key={i} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <Between style={{ alignItems: "flex-start", gap: 12 }}>
+                    <span style={body}>Vacancy #{i + 1}{v.people.length > 0 ? `: ${v.people.join(", ")}` : ""}</span>
+                    <span style={{ ...body, whiteSpace: "nowrap" }}>{v.booked}/{v.requested}h</span>
+                  </Between>
+                  <ProgressLinear value={Math.round((v.booked / v.requested) * 100)} color={v.booked >= v.requested ? "var(--palette-green-0)" : "var(--palette-orange-3)"} />
+                </div>
+              ))}
+            </div>
+          </Section>
+          <Divider orientation="horizontal" />
+        </>
+      )}
+      <Section title="Role details" defaultExpanded={false} />
+      <Divider orientation="horizontal" />
+      <Section title="Matches distribution" defaultExpanded={false}
+        actions={<Row gap={6}><Icon name="profile" size={16} /><span style={bodyBold}>132</span></Row>} />
+      <Divider orientation="horizontal" />
+      <Section title="Match attributes" defaultExpanded={false} actions={<Icon name="info" size={16} />} />
+    </SideModule>
+  );
+}
+
 // ── Languages (SP-13219) ──────────────────────────────────────────────────────
 // The Languages filter is its own accordion of the sidebar's Filters module (after More filters / Shortlist filters), not part of them: the count at the title, a clear icon at the
 // right, and inside one block per language (Native or a minimum level per skill). The matches' languages are a line on their cards.
@@ -487,24 +524,8 @@ export function MatchesTab({ vacancies = VAC_NOT_BOOKED }: { vacancies?: Vacancy
       {/* Left filter sidebar — two Tile selected content blocks */}
       <SideColumn>
 
-        {/* Side by side the vacancies booked block heads this column; in a side panel it sits right above the search row instead (below) */}
-        {!stacked && <VacanciesBooked vacancies={vacancies} />}
-
-        {/* Top block — Role details / Matches distribution / Match attributes
-            Tile selected + content (16px), Divider between each accordion */}
-        <SideModule title="Role summary">
-          <Section title="Role details" defaultExpanded={false} />
-          <Divider orientation="horizontal" />
-          <Section title="Matches distribution" defaultExpanded={false}>
-            <Row gap={6} style={{ padding: "4px 0" }}>
-              <Icon name="profile" size={14} />
-              <span style={body}>132</span>
-              <Icon name="info" size={14} />
-            </Row>
-          </Section>
-          <Divider orientation="horizontal" />
-          <Section title="Match attributes" defaultExpanded={false} />
-        </SideModule>
+        {/* Side by side, Vacancies booked is the first accordion of the coloured block; in a side panel it sits right above the search row instead (below) */}
+        <RoleSummary vacancies={vacancies} />
 
         {/* Bottom block — Filters: white background = highlight */}
         <SideModule title="Filters" tileStyle="highlight" inlineTitle="Filters" actions={
@@ -773,21 +794,8 @@ export function ShortlistTab({ vacancies = VAC_PARTIAL }: { vacancies?: VacancyB
       {/* ── Left sidebar ────────────────────────────────────────────────── */}
       <SideColumn>
 
-        {/* Side by side the vacancies booked block heads this column; in a side panel it sits right above the search row instead (below) */}
-        {!stacked && <VacanciesBooked vacancies={vacancies} />}
-
-        {/* Role details + Match attributes */}
-        <SideModule title="Role summary">
-          <Section title="Role details"      defaultExpanded={false} />
-          <Divider orientation="horizontal" />
-          <Section title="Match attributes"  defaultExpanded={false}>
-            <Row gap={6} style={{ padding: "4px 0" }}>
-              <Icon name="profile" size={14} />
-              <span style={body}>132</span>
-              <Icon name="info" size={14} />
-            </Row>
-          </Section>
-        </SideModule>
+        {/* Side by side, Vacancies booked is the first accordion of the coloured block; in a side panel it sits right above the search row instead (below) */}
+        <RoleSummary vacancies={vacancies} />
 
         {/* Review module */}
         <SideModule title="Review" tileStyle="highlight" inlineTitle="Review:" actions={<Button kind="link" size="small">Add Reviewer</Button>}>
